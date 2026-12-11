@@ -1,19 +1,27 @@
 # Subir a Render (internet + HTTPS)
 
-## Después del deploy
+## Un solo clic (recomendado)
 
-1. Abrí `https://asistencia-municipal.onrender.com/health` → debe decir `"ok": true`.
-2. Panel: `https://asistencia-municipal.onrender.com/admin/` (clave en variables de entorno de Render).
-3. Link para trabajadores: `https://asistencia-municipal.onrender.com/empleado/`
+1. Entrá a [Render → Blueprint con este repo](https://dashboard.render.com/blueprint/new?repo=https://github.com/enzomantay-del/control-asistencia-municipal).
+2. Iniciá sesión en Render si lo pide (GitHub).
+3. Aceptá el blueprint → **Apply**.
+4. Copiá la **`ADMIN_PASSWORD`** que genera Render (Environment) y guardala.
 
-## Datos en plan free
+## URLs (nombre por defecto del servicio)
 
-En el plan gratuito el disco se **reinicia** al dormir el servicio. Para producción conviene más adelante un **disco persistente** en Render o base **Postgres** (Neon).
-
-## Variables en Render → Environment
-
-| Variable | Notas |
+| Uso | URL |
 | --- | --- |
-| `PUBLIC_URL` | `https://asistencia-municipal.onrender.com` (sin barra final) |
-| `ADMIN_PASSWORD` | La que elijas; no la regeneres en cada deploy |
-| `JWT_SECRET` | Cadena larga estable |
+| Salud | https://asistencia-municipal.onrender.com/health |
+| Supervisor | https://asistencia-municipal.onrender.com/admin/ |
+| **Link para todos los trabajadores** | https://asistencia-municipal.onrender.com/empleado/ |
+| Portada para compartir | https://asistencia-municipal.onrender.com/ |
+
+En Render → **Environment** verificá `PUBLIC_URL=https://asistencia-municipal.onrender.com` (sin barra final).
+
+## Repo
+
+Código: https://github.com/enzomantay-del/control-asistencia-municipal
+
+## Plan free
+
+Si el servicio “duerme”, la primera visita puede tardar ~1 minuto. Los datos viven en un archivo en el servidor; en el plan free pueden perderse al redeploy — para producción pedí disco persistente o Postgres más adelante.
