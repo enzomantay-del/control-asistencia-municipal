@@ -1,0 +1,20 @@
+{
+  "name": "Asistencia Municipal",
+  "short_name": "Asistencia",
+  "id": "/empleado/",
+  "start_url": "/empleado/",
+  "scope": "/empleado/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "lang": "es-AR",
+  "description": "Marcá entrada y salida en tu puesto con tu legajo y PIN.",
+  "icons": [
+    {
+      "src": "/empleado/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

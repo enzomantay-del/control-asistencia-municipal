@@ -1,0 +1,1 @@
+export { store, registrarFallo } from "./store.js";

@@ -1,0 +1,20 @@
+# Despliegue en https://render.com — conectar repo en Dashboard → Blueprint o New Web Service
+services:
+  - type: web
+    name: asistencia-municipal
+    runtime: node
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_USER
+        value: supervisor
+      - key: ADMIN_PASSWORD
+        generateValue: true
+      - key: PUBLIC_URL
+        value: https://asistencia-municipal.onrender.com

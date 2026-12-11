@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f172a" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Asistencia" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="icon.svg" />
+    <title>Asistencia — Empleado</title>
+    <link rel="stylesheet" href="/shared/styles.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>Asistencia municipal</h1>
+      <p class="sub">Marcá entrada y salida en tu puesto. <strong>Este mismo link lo usan todos</strong>; cada uno entra con su legajo y PIN.</p>
+      <div id="msg" class="msg" style="display: none"></div>
+
+      <section id="login-view" class="card">
+        <label for="legajo">Legajo</label>
+        <input id="legajo" autocomplete="username" inputmode="text" placeholder="Ej. DEMO001" />
+        <label for="pin">PIN personal</label>
+        <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="4 dígitos o más" />
+        <button type="button" id="btn-login">Ingresar</button>
+        <p class="sub" style="margin-top: 0.75rem; margin-bottom: 0">
+          Tip: en Chrome o Safari, menú → <em>Agregar a pantalla de inicio</em> para abrirlo como una app.
+        </p>
+      </section>
+
+      <section id="app-view" style="display: none">
+        <div class="card">
+          <div id="emp-nombre" style="font-weight: 600"></div>
+          <div id="emp-lugar" class="sub" style="margin: 0"></div>
+          <p id="estado-turno" class="sub"></p>
+        </div>
+
+        <div class="card">
+          <h2 style="font-size: 1rem; margin: 0 0 0.5rem">Código del puesto</h2>
+          <p class="sub" style="margin-bottom: 0.75rem">
+            Escaneá el QR en el guardia o escribí el código de 6 dígitos que muestra el cartel del día.
+          </p>
+          <video id="video" playsinline muted style="display: none"></video>
+          <button type="button" id="btn-scan" class="secondary">Escanear QR</button>
+          <label for="codigo-manual">O ingresar código</label>
+          <input id="codigo-manual" inputmode="numeric" maxlength="16" placeholder="Ej. L1:042381 o 042381" />
+          <div id="qr-ok" class="msg ok" style="display: none">Código del puesto verificado en este celular.</div>
+        </div>
+
+        <div class="card">
+          <p id="gps-status" class="sub">Obteniendo ubicación…</p>
+          <button type="button" id="btn-marcar" disabled>Marcar</button>
+          <button type="button" id="btn-logout" class="secondary" style="margin-top: 0.5rem">Cerrar sesión</button>
+        </div>
+      </section>
+    </div>
+
+    <script type="module">
+      import {
+        api,
+        authHeaders,
+        clearToken,
+        deviceId,
+        getToken,
+        setToken,
+      } from "/shared/api.js";
+
+      const msg = document.getElementById("msg");
+      const loginView = document.getElementById("login-view");
+      const appView = document.getElementById("app-view");
+
+      let estado = null;
+      let qrToken = sessionStorage.getItem("qr_token") || "";
+      let pos = null;
+      let scanStream = null;
+
+      function showMsg(text, kind = "ok") {
+        msg.textContent = text;
+        msg.className = `msg ${kind}`;
+        msg.style.display = "block";
+      }
+
+      function hideMsg() {
+        msg.style.display = "none";
+      }
+
+      async function loadEstado() {
+        estado = await api("/api/empleado/estado", { headers: authHeaders("emp") });
+        document.getElementById("emp-nombre").textContent = estado.lugar ? document.title : "";
+        const loginData = JSON.parse(sessionStorage.getItem("emp_profile") || "{}");
+        document.getElementById("emp-nombre").textContent = loginData.nombre || "";
+        document.getElementById("emp-lugar").textContent = loginData.lugar || estado.lugar?.nombre || "";
+        const sig = estado.siguiente === "entrada" ? "Entrada" : "Salida";
+        document.getElementById("estado-turno").textContent = `Próxima acción: ${sig}`;
+        document.getElementById("btn-marcar").textContent = `Marcar ${sig.toLowerCase()}`;
+        if (qrToken) {
+          document.getElementById("qr-ok").style.display = "block";
+        }
+        updateMarcar();
+      }
+
+      function updateMarcar() {
+        const btn = document.getElementById("btn-marcar");
+        const gpsOk = pos && pos.coords;
+        btn.disabled = !(qrToken && gpsOk && estado);
+      }
+
+      function onPosition(p) {
+        pos = p;
+        const acc = p.coords.accuracy?.toFixed(0) ?? "?";
+        document.getElementById("gps-status").textContent = `Ubicación: ±${acc} m`;
+        updateMarcar();
+      }
+
+      function onPositionError() {
+        document.getElementById("gps-status").textContent =
+          "No se pudo leer el GPS. Activá ubicación y permisos para este sitio.";
+        updateMarcar();
+      }
+
+      function watchGps() {
+        if (!navigator.geolocation) {
+          onPositionError();
+          return;
+        }
+        navigator.geolocation.watchPosition(onPosition, onPositionError, {
+          enableHighAccuracy: true,
+          maximumAge: 15000,
+          timeout: 20000,
+        });
+      }
+
+      document.getElementById("btn-login").onclick = async () => {
+        hideMsg();
+        try {
+          const data = await api("/api/empleado/login", {
+            method: "POST",
+            body: JSON.stringify({
+              legajo: document.getElementById("legajo").value.trim(),
+              pin: document.getElementById("pin").value,
+              dispositivo_id: deviceId(),
+            }),
+          });
+          setToken("emp", data.token);
+          sessionStorage.setItem("emp_profile", JSON.stringify(data.empleado));
+          loginView.style.display = "none";
+          appView.style.display = "block";
+          await loadEstado();
+          watchGps();
+        } catch (e) {
+          showMsg(e.message, "err");
+        }
+      };
+
+      document.getElementById("codigo-manual").addEventListener("input", (ev) => {
+        const v = ev.target.value.trim();
+        if (v.length >= 6) {
+          qrToken = v;
+          sessionStorage.setItem("qr_token", qrToken);
+          document.getElementById("qr-ok").style.display = "block";
+          updateMarcar();
+        }
+      });
+
+      async function stopScan() {
+        if (scanStream) {
+          scanStream.getTracks().forEach((t) => t.stop());
+          scanStream = null;
+        }
+        document.getElementById("video").style.display = "none";
+      }
+
+      document.getElementById("btn-scan").onclick = async () => {
+        hideMsg();
+        const video = document.getElementById("video");
+        if (scanStream) {
+          await stopScan();
+          return;
+        }
+        if (!("BarcodeDetector" in window)) {
+          showMsg("Tu navegador no lee QR automático. Usá el código manual.", "warn");
+          return;
+        }
+        try {
+          scanStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: "environment" },
+          });
+          video.srcObject = scanStream;
+          video.style.display = "block";
+          await video.play();
+          const detector = new BarcodeDetector({ formats: ["qr_code"] });
+          const tick = async () => {
+            if (!scanStream) return;
+            try {
+              const codes = await detector.detect(video);
+              if (codes.length) {
+                qrToken = codes[0].rawValue.trim();
+                sessionStorage.setItem("qr_token", qrToken);
+                document.getElementById("codigo-manual").value = qrToken;
+                document.getElementById("qr-ok").style.display = "block";
+                await stopScan();
+                updateMarcar();
+                showMsg("QR leído correctamente.", "ok");
+                return;
+              }
+            } catch (_) {}
+            requestAnimationFrame(tick);
+          };
+          tick();
+        } catch (e) {
+          showMsg("No se pudo abrir la cámara. Ingresá el código a mano.", "warn");
+        }
+      };
+
+      document.getElementById("btn-marcar").onclick = async () => {
+        hideMsg();
+        if (!pos?.coords) return;
+        try {
+          const data = await api("/api/empleado/marcar", {
+            method: "POST",
+            headers: authHeaders("emp"),
+            body: JSON.stringify({
+              tipo: estado.siguiente,
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+              precision_metros: pos.coords.accuracy,
+              qr_token: qrToken,
+            }),
+          });
+          const hora = new Date(data.hora).toLocaleString("es-AR");
+          showMsg(`${data.tipo === "entrada" ? "Entrada" : "Salida"} registrada — ${hora}`, "ok");
+          qrToken = "";
+          sessionStorage.removeItem("qr_token");
+          document.getElementById("codigo-manual").value = "";
+          document.getElementById("qr-ok").style.display = "none";
+          await loadEstado();
+        } catch (e) {
+          showMsg(e.message, "err");
+        }
+      };
+
+      document.getElementById("btn-logout").onclick = () => {
+        clearToken("emp");
+        sessionStorage.clear();
+        location.reload();
+      };
+
+      if (getToken("emp")) {
+        loginView.style.display = "none";
+        appView.style.display = "block";
+        qrToken = sessionStorage.getItem("qr_token") || "";
+        loadEstado().then(watchGps).catch(() => {
+          clearToken("emp");
+          location.reload();
+        });
+      }
+
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("sw.js").catch(() => {});
+      }
+    </script>
+  </body>
+</html>

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0f172a" />
+    <title>Asistencia municipal</title>
+    <link rel="stylesheet" href="/shared/styles.css" />
+  </head>
+  <body>
+    <div class="wrap" style="max-width: 480px; text-align: center">
+      <h1>Asistencia municipal</h1>
+      <p class="sub">Un solo enlace para todo el personal. Cada uno entra con su <strong>legajo</strong> y su <strong>PIN</strong>.</p>
+
+      <div class="card">
+        <p id="link-text" class="sub" style="word-break: break-all; font-size: 0.85rem"></p>
+        <a id="btn-abrir" class="card" href="/empleado/" style="display: block; text-decoration: none; color: var(--accent); font-weight: 700; padding: 1rem">
+          Abrir marcación en el celular
+        </a>
+        <button type="button" id="btn-copiar">Copiar link para WhatsApp</button>
+        <button type="button" id="btn-compartir" class="secondary" style="margin-top: 0.5rem">Compartir…</button>
+        <img id="qr" alt="QR del link" width="220" height="220" style="margin-top: 1rem; border-radius: 8px; display: none" />
+      </div>
+
+      <p class="sub">
+        Supervisor: <a href="/admin/" style="color: var(--accent)">panel de control</a>
+      </p>
+    </div>
+    <script type="module">
+      import { api } from "/shared/api.js";
+
+      const info = await api("/api/public/info");
+      const url = info.empleado_url;
+      document.getElementById("link-text").textContent = url;
+      document.getElementById("btn-abrir").href = url;
+      const qr = document.getElementById("qr");
+      qr.src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(url)}`;
+      qr.style.display = "inline-block";
+
+      document.getElementById("btn-copiar").onclick = async () => {
+        await navigator.clipboard.writeText(info.mensaje_whatsapp || url);
+        document.getElementById("btn-copiar").textContent = "¡Copiado! Pegá en WhatsApp";
+        setTimeout(() => {
+          document.getElementById("btn-copiar").textContent = "Copiar link para WhatsApp";
+        }, 2500);
+      };
+
+      document.getElementById("btn-compartir").onclick = async () => {
+        const text = info.mensaje_whatsapp || url;
+        if (navigator.share) {
+          try {
+            await navigator.share({ title: info.titulo, text, url });
+            return;
+          } catch (_) {}
+        }
+        await navigator.clipboard.writeText(text);
+        alert("Texto copiado. Pegalo en el grupo de WhatsApp del personal.");
+      };
+    </script>
+  </body>
+</html>

@@ -1,0 +1,46 @@
+export function apiBase() {
+  if (typeof window !== "undefined" && window.ASIST_API) return window.ASIST_API.replace(/\/$/, "");
+  return window.location.origin;
+}
+
+export async function api(path, options = {}) {
+  const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+  const res = await fetch(`${apiBase()}${path}`, { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    let detail = data.detail || data.message || "Error de servidor";
+    if (Array.isArray(detail)) detail = detail.map((d) => d.msg || d).join(", ");
+    throw new Error(detail);
+  }
+  return data;
+}
+
+export function tokenKey(role) {
+  return role === "admin" ? "asist_admin_token" : "asist_emp_token";
+}
+
+export function getToken(role) {
+  return localStorage.getItem(tokenKey(role));
+}
+
+export function setToken(role, t) {
+  localStorage.setItem(tokenKey(role), t);
+}
+
+export function clearToken(role) {
+  localStorage.removeItem(tokenKey(role));
+}
+
+export function deviceId() {
+  let id = localStorage.getItem("asist_device_id");
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem("asist_device_id", id);
+  }
+  return id;
+}
+
+export function authHeaders(role) {
+  const t = getToken(role);
+  return t ? { Authorization: `Bearer ${t}` } : {};
+}

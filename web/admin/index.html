@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Asistencia — Supervisor</title>
+    <link rel="stylesheet" href="/shared/styles.css" />
+  </head>
+  <body>
+    <div class="admin-wrap">
+      <h1>Panel supervisor</h1>
+      <p class="sub">Control de asistencia del personal en puestos remotos.</p>
+      <div id="msg" class="msg" style="display: none"></div>
+
+      <section id="login-view" class="card">
+        <label>Usuario</label>
+        <input id="user" autocomplete="username" />
+        <label>Clave</label>
+        <input id="pass" type="password" autocomplete="current-password" />
+        <button type="button" id="btn-login">Entrar</button>
+        <p class="sub" style="margin-top: 0.75rem">
+          Clave inicial en <code>server/.env</code> (variable <code>ADMIN_PASSWORD</code>).
+        </p>
+      </section>
+
+      <section id="panel" style="display: none">
+        <div class="row" style="margin-bottom: 1rem">
+          <button type="button" id="btn-refresh">Actualizar</button>
+          <button type="button" id="btn-export" class="secondary">Exportar CSV (31 días)</button>
+          <button type="button" id="btn-logout" class="secondary">Salir</button>
+        </div>
+
+        <div class="card" id="share-card">
+          <h2 style="font-size: 1.05rem; margin-top: 0">Link para el personal (compartir)</h2>
+          <p class="sub">Mismo enlace para todos los celulares. Cada agente usa su legajo y PIN.</p>
+          <p id="share-url" style="word-break: break-all; font-size: 0.9rem"></p>
+          <div class="row">
+            <button type="button" id="btn-copy-workers">Copiar para WhatsApp</button>
+            <button type="button" id="btn-share-workers" class="secondary">Compartir</button>
+          </div>
+          <p class="sub" style="margin-bottom: 0.35rem">QR para cartel o reunión:</p>
+          <img id="share-qr" alt="QR marcación" width="200" height="200" style="border-radius: 8px" />
+        </div>
+
+        <div class="card">
+          <h2 style="font-size: 1.05rem; margin-top: 0">Hoy</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Legajo</th>
+                <th>Nombre</th>
+                <th>Entrada</th>
+                <th>Salida</th>
+                <th>Estado</th>
+              </tr>
+            </thead>
+            <tbody id="tbl-hoy"></tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h2 style="font-size: 1.05rem; margin-top: 0">Lugares de trabajo</h2>
+          <div id="lugares-list"></div>
+          <h3 style="font-size: 0.95rem">Nuevo lugar</h3>
+          <div class="row">
+            <input id="l-nombre" placeholder="Nombre del puesto" />
+            <input id="l-lat" placeholder="Latitud" inputmode="decimal" />
+            <input id="l-lng" placeholder="Longitud" inputmode="decimal" />
+            <input id="l-radio" placeholder="Radio (m)" value="100" />
+          </div>
+          <button type="button" id="btn-lugar">Guardar lugar</button>
+          <p class="sub">Para obtener lat/lng: Google Maps → clic largo en el mapa → copiar coordenadas.</p>
+        </div>
+
+        <div class="card">
+          <h2 style="font-size: 1.05rem; margin-top: 0">Nuevo empleado</h2>
+          <div class="row">
+            <input id="e-legajo" placeholder="Legajo" />
+            <input id="e-nombre" placeholder="Nombre completo" />
+            <input id="e-pin" placeholder="PIN inicial" />
+            <select id="e-lugar"></select>
+          </div>
+          <button type="button" id="btn-empleado">Alta empleado</button>
+        </div>
+
+        <div class="card">
+          <h2 style="font-size: 1.05rem; margin-top: 0">Últimas marcaciones</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Hora</th>
+                <th>Legajo</th>
+                <th>Tipo</th>
+                <th>Lugar</th>
+                <th>Dist. m</th>
+              </tr>
+            </thead>
+            <tbody id="tbl-marc"></tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h2 style="font-size: 1.05rem; margin-top: 0">Intentos rechazados</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Cuándo</th>
+                <th>Legajo</th>
+                <th>Motivo</th>
+                <th>Detalle</th>
+              </tr>
+            </thead>
+            <tbody id="tbl-fail"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <script type="module">
+      import { api, apiBase, authHeaders, clearToken, getToken, setToken } from "/shared/api.js";
+
+      const msg = document.getElementById("msg");
+      let shareInfo = null;
+
+      async function loadShareInfo() {
+        shareInfo = await api("/api/public/info");
+        document.getElementById("share-url").textContent = shareInfo.empleado_url;
+        document.getElementById("share-qr").src =
+          `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(shareInfo.empleado_url)}`;
+      }
+
+      function showMsg(t, k = "ok") {
+        msg.textContent = t;
+        msg.className = `msg ${k}`;
+        msg.style.display = "block";
+      }
+
+      function fmt(iso) {
+        if (!iso) return "—";
+        return new Date(iso).toLocaleString("es-AR");
+      }
+
+      function badge(est) {
+        const map = { ok: ["ok", "Completo"], en_turno: ["warn", "En turno"], ausente: ["bad", "Sin entrada"] };
+        const [c, l] = map[est] || ["bad", est];
+        return `<span class="badge ${c}">${l}</span>`;
+      }
+
+      async function loadAll() {
+        const [hoy, lugares, marc, fails] = await Promise.all([
+          api("/api/admin/hoy", { headers: authHeaders("admin") }),
+          api("/api/admin/lugares", { headers: authHeaders("admin") }),
+          api("/api/admin/marcaciones", { headers: authHeaders("admin") }),
+          api("/api/admin/intentos", { headers: authHeaders("admin") }),
+        ]);
+
+        document.getElementById("tbl-hoy").innerHTML = hoy
+          .map(
+            (r) => `<tr>
+            <td>${r.legajo}</td><td>${r.nombre}</td>
+            <td>${fmt(r.entrada)}</td><td>${fmt(r.salida)}</td>
+            <td>${badge(r.estado)}</td></tr>`
+          )
+          .join("");
+
+        document.getElementById("lugares-list").innerHTML = lugares
+          .map(
+            (l) => `<div style="margin-bottom:0.75rem;padding-bottom:0.75rem;border-bottom:1px solid #334155">
+            <strong>${l.nombre}</strong> (radio ${l.radio_metros} m)<br/>
+            <span class="sub">Código hoy: <strong>${l.codigo_dia}</strong> — QR: <code>${l.qr_texto}</code></span>
+            </div>`
+          )
+          .join("");
+
+        const sel = document.getElementById("e-lugar");
+        sel.innerHTML = lugares.map((l) => `<option value="${l.id}">${l.nombre}</option>`).join("");
+
+        document.getElementById("tbl-marc").innerHTML = marc
+          .slice(0, 40)
+          .map(
+            (m) => `<tr>
+            <td>${fmt(m.hora)}</td><td>${m.legajo}</td><td>${m.tipo}</td>
+            <td>${m.lugar}</td><td>${m.distancia_metros?.toFixed?.(0) ?? ""}</td></tr>`
+          )
+          .join("");
+
+        document.getElementById("tbl-fail").innerHTML = fails
+          .map(
+            (f) => `<tr>
+            <td>${fmt(f.cuando)}</td><td>${f.legajo || "—"}</td>
+            <td>${f.motivo}</td><td>${f.detalle || ""}</td></tr>`
+          )
+          .join("");
+      }
+
+      document.getElementById("btn-login").onclick = async () => {
+        try {
+          const data = await api("/api/admin/login", {
+            method: "POST",
+            body: JSON.stringify({
+              usuario: document.getElementById("user").value,
+              password: document.getElementById("pass").value,
+            }),
+          });
+          setToken("admin", data.token);
+          document.getElementById("login-view").style.display = "none";
+          document.getElementById("panel").style.display = "block";
+          await loadShareInfo();
+          await loadAll();
+        } catch (e) {
+          showMsg(e.message, "err");
+        }
+      };
+
+      document.getElementById("btn-copy-workers").onclick = async () => {
+        const text = shareInfo?.mensaje_whatsapp || shareInfo?.empleado_url || "";
+        await navigator.clipboard.writeText(text);
+        showMsg("Texto copiado. Pegalo en el grupo de WhatsApp del personal.");
+      };
+
+      document.getElementById("btn-share-workers").onclick = async () => {
+        const text = shareInfo?.mensaje_whatsapp || shareInfo?.empleado_url || "";
+        if (navigator.share) {
+          try {
+            await navigator.share({ title: shareInfo?.titulo, text, url: shareInfo?.empleado_url });
+            return;
+          } catch (_) {}
+        }
+        await navigator.clipboard.writeText(text);
+        showMsg("Copiado al portapapeles.");
+      };
+
+      document.getElementById("btn-refresh").onclick = () => loadAll().catch((e) => showMsg(e.message, "err"));
+      document.getElementById("btn-logout").onclick = () => {
+        clearToken("admin");
+        location.reload();
+      };
+
+      document.getElementById("btn-export").onclick = () => {
+        fetch(`${apiBase()}/api/admin/export.csv`, { headers: authHeaders("admin") })
+          .then((r) => r.blob())
+          .then((b) => {
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(b);
+            a.download = "marcaciones.csv";
+            a.click();
+          });
+      };
+
+      document.getElementById("btn-lugar").onclick = async () => {
+        try {
+          await api("/api/admin/lugares", {
+            method: "POST",
+            headers: authHeaders("admin"),
+            body: JSON.stringify({
+              nombre: document.getElementById("l-nombre").value,
+              lat: parseFloat(document.getElementById("l-lat").value),
+              lng: parseFloat(document.getElementById("l-lng").value),
+              radio_metros: parseInt(document.getElementById("l-radio").value, 10) || 100,
+            }),
+          });
+          showMsg("Lugar guardado.");
+          await loadAll();
+        } catch (e) {
+          showMsg(e.message, "err");
+        }
+      };
+
+      document.getElementById("btn-empleado").onclick = async () => {
+        try {
+          await api("/api/admin/empleados", {
+            method: "POST",
+            headers: authHeaders("admin"),
+            body: JSON.stringify({
+              legajo: document.getElementById("e-legajo").value,
+              nombre: document.getElementById("e-nombre").value,
+              pin: document.getElementById("e-pin").value,
+              lugar_id: parseInt(document.getElementById("e-lugar").value, 10),
+            }),
+          });
+          showMsg("Empleado dado de alta.");
+          await loadAll();
+        } catch (e) {
+          showMsg(e.message, "err");
+        }
+      };
+
+      if (getToken("admin")) {
+        document.getElementById("login-view").style.display = "none";
+        document.getElementById("panel").style.display = "block";
+        loadShareInfo()
+          .then(loadAll)
+          .catch(() => {
+            clearToken("admin");
+          });
+      }
+    </script>
+  </body>
+</html>
