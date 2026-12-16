@@ -7,11 +7,16 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Asistencia" />
+    <script>
+      try {
+        if (!localStorage.getItem("asist_emp_token")) location.replace("/?perfil=personal");
+      } catch (_) {}
+    </script>
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="icon.svg" />
-    <title>Asistencia — Empleado</title>
-    <link rel="stylesheet" href="/shared/styles.css" />
+    <title>Sistema de asistencia — Personal</title>
+    <link rel="stylesheet" href="/shared/styles.css?v=2" />
   </head>
   <body>
     <div class="wrap">
@@ -23,25 +28,15 @@
           onerror="this.onerror=null;this.src='/shared/logo-municipalidad.png?v=4'"
         />
       </header>
-      <h1>Asistencia municipal</h1>
-      <p class="sub">
-        Marcá entrada y salida en tu puesto. <strong>Usá siempre el mismo celular</strong> (queda vinculado a tu legajo la primera
-        vez que entrás). El link es común; cada uno entra con su legajo y PIN.
+      <a href="/" class="back-home">← Volver al inicio</a>
+      <p class="page-role">Sistema de asistencia</p>
+      <h1>Marcación</h1>
+      <p class="sub" style="margin-bottom: 0.75rem">
+        <strong>Usá siempre el mismo celular</strong> (queda vinculado a tu legajo). Tip: agregá el sitio a la pantalla de inicio.
       </p>
       <div id="msg" class="msg" style="display: none"></div>
 
-      <section id="login-view" class="card">
-        <label for="legajo">Legajo</label>
-        <input id="legajo" autocomplete="username" inputmode="text" placeholder="Ej. DEMO001" />
-        <label for="pin">PIN personal</label>
-        <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="4 dígitos o más" />
-        <button type="button" id="btn-login">Ingresar</button>
-        <p class="sub" style="margin-top: 0.75rem; margin-bottom: 0">
-          Tip: en Chrome o Safari, menú → <em>Agregar a pantalla de inicio</em> para abrirlo como una app.
-        </p>
-      </section>
-
-      <section id="app-view" style="display: none">
+      <section id="app-view">
         <div class="card">
           <div id="emp-nombre" style="font-weight: 600"></div>
           <div id="emp-lugar" class="sub" style="margin: 0"></div>
@@ -67,12 +62,9 @@
         authHeaders,
         clearToken,
         deviceId,
-        getToken,
-        setToken,
       } from "/shared/api.js";
 
       const msg = document.getElementById("msg");
-      const loginView = document.getElementById("login-view");
       const appView = document.getElementById("app-view");
 
       let estado = null;
@@ -136,28 +128,6 @@
         });
       }
 
-      document.getElementById("btn-login").onclick = async () => {
-        hideMsg();
-        try {
-          const data = await api("/api/empleado/login", {
-            method: "POST",
-            body: JSON.stringify({
-              legajo: document.getElementById("legajo").value.trim(),
-              pin: document.getElementById("pin").value,
-              dispositivo_id: deviceId(),
-            }),
-          });
-          setToken("emp", data.token);
-          sessionStorage.setItem("emp_profile", JSON.stringify(data.empleado));
-          loginView.style.display = "none";
-          appView.style.display = "block";
-          await loadEstado();
-          watchGps();
-        } catch (e) {
-          showMsg(e.message, "err");
-        }
-      };
-
       document.getElementById("btn-marcar").onclick = async () => {
         hideMsg();
         if (!pos?.coords) return;
@@ -185,17 +155,14 @@
       document.getElementById("btn-logout").onclick = () => {
         clearToken("emp");
         sessionStorage.clear();
-        location.reload();
+        location.href = "/";
       };
 
-      if (getToken("emp")) {
-        loginView.style.display = "none";
-        appView.style.display = "block";
-        loadEstado().then(watchGps).catch(() => {
-          clearToken("emp");
-          location.reload();
-        });
-      }
+      loadEstado().then(watchGps).catch(() => {
+        clearToken("emp");
+        sessionStorage.clear();
+        location.href = "/?perfil=personal";
+      });
 
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("sw.js").catch(() => {});

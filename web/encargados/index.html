@@ -3,8 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Asistencia — Encargados</title>
-    <link rel="stylesheet" href="/shared/styles.css" />
+    <title>Sistema de asistencia — Encargado</title>
+    <link rel="stylesheet" href="/shared/styles.css?v=2" />
+    <script>
+      try {
+        if (!localStorage.getItem("asist_encargado_token")) location.replace("/?perfil=encargado");
+      } catch (_) {}
+    </script>
   </head>
   <body>
     <div class="admin-wrap">
@@ -15,18 +20,12 @@
           onerror="this.onerror=null;this.src='/shared/logo-municipalidad.png?v=4'"
         />
       </header>
-      <h1>Panel encargados</h1>
+      <a href="/" class="back-home">← Volver al inicio</a>
+      <p class="page-role">Sistema de asistencia</p>
+      <h1>Panel encargado/a de área</h1>
       <p class="sub">Consulta de asistencia de su personal a cargo (solo lectura).</p>
 
-      <section id="login-view" class="card">
-        <label>Usuario</label>
-        <input id="user" autocomplete="username" />
-        <label>Clave</label>
-        <input id="pass" type="password" autocomplete="current-password" />
-        <button type="button" id="btn-login">Entrar</button>
-      </section>
-
-      <section id="panel" style="display: none">
+      <section id="panel">
         <p id="enc-nombre" style="font-weight: 600"></p>
         <div class="row" style="margin-bottom: 1rem">
           <button type="button" id="btn-refresh">Actualizar</button>
@@ -35,6 +34,7 @@
 
         <div class="card">
           <h2 style="font-size: 1.05rem; margin-top: 0">Hoy</h2>
+          <div class="table-wrap">
           <table>
             <thead>
               <tr>
@@ -48,10 +48,12 @@
             </thead>
             <tbody id="tbl-hoy"></tbody>
           </table>
+          </div>
         </div>
 
         <div class="card">
           <h2 style="font-size: 1.05rem; margin-top: 0">Últimos días</h2>
+          <div class="table-wrap">
           <table>
             <thead>
               <tr>
@@ -64,11 +66,12 @@
             </thead>
             <tbody id="tbl-marc"></tbody>
           </table>
+          </div>
         </div>
       </section>
     </div>
     <script type="module">
-      import { api, authHeaders, clearToken, getToken, setToken } from "/shared/api.js";
+      import { api, authHeaders, clearToken } from "/shared/api.js";
 
       const fmt = (iso) => (iso ? new Date(iso).toLocaleString("es-AR") : "—");
       const badge = (est) => {
@@ -101,39 +104,20 @@
           .join("");
       }
 
-      document.getElementById("btn-login").onclick = async () => {
-        const data = await api("/api/encargado/login", {
-          method: "POST",
-          body: JSON.stringify({
-            usuario: document.getElementById("user").value,
-            password: document.getElementById("pass").value,
-          }),
-        });
-        setToken("encargado", data.token);
-        localStorage.setItem("asist_enc_nombre", data.encargado.nombre);
-        document.getElementById("enc-nombre").textContent = data.encargado.nombre;
-        document.getElementById("login-view").style.display = "none";
-        document.getElementById("panel").style.display = "block";
-        await loadAll();
-      };
-
       document.getElementById("btn-refresh").onclick = () => loadAll();
       document.getElementById("btn-logout").onclick = () => {
         clearToken("encargado");
         localStorage.removeItem("asist_enc_nombre");
-        location.reload();
+        location.href = "/";
       };
 
-      if (getToken("encargado")) {
-        const nom = localStorage.getItem("asist_enc_nombre");
-        if (nom) document.getElementById("enc-nombre").textContent = nom;
-        document.getElementById("login-view").style.display = "none";
-        document.getElementById("panel").style.display = "block";
-        loadAll().catch(() => {
-          clearToken("encargado");
-          localStorage.removeItem("asist_enc_nombre");
-        });
-      }
+      const nom = localStorage.getItem("asist_enc_nombre");
+      if (nom) document.getElementById("enc-nombre").textContent = nom;
+      loadAll().catch(() => {
+        clearToken("encargado");
+        localStorage.removeItem("asist_enc_nombre");
+        location.href = "/?perfil=encargado";
+      });
     </script>
   </body>
 </html>

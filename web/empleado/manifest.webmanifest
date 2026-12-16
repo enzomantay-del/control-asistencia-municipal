@@ -1,9 +1,9 @@
 {
-  "name": "Asistencia Municipal",
+  "name": "Sistema de asistencia",
   "short_name": "Asistencia",
-  "id": "/empleado/",
-  "start_url": "/empleado/",
-  "scope": "/empleado/",
+  "id": "/",
+  "start_url": "/?perfil=personal",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#0f172a",
   "theme_color": "#0f172a",

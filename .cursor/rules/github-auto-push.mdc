@@ -1,0 +1,17 @@
+---
+description: Subir cambios a GitHub al terminar tareas en este repo, sin pedir confirmación
+alwaysApply: true
+---
+
+# GitHub automático — control-asistencia-municipal
+
+Cuando modifiques este proyecto (`control-asistencia-municipal`):
+
+1. Al **cerrar una tarea** con cambios de código, hacé **commit + push** a `origin/main` sin preguntar.
+2. Remote: `https://github.com/enzomantay-del/control-asistencia-municipal.git`
+3. Mensaje de commit breve en español (el “por qué”).
+4. **No** subas secretos (`.env`, tokens).
+5. **No** hagas force push a main.
+6. Si el push falla, intentá arreglarlo y reintentá; avisá al usuario solo si no se pudo.
+
+Recordá: en Render suele hacer falta **Manual Deploy** después del push.

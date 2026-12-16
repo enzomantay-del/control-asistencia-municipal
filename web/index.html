@@ -2,56 +2,112 @@
 <html lang="es">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0f172a" />
-    <title>Asistencia municipal</title>
-    <link rel="stylesheet" href="/shared/styles.css" />
+    <title>Sistema de asistencia</title>
+    <link rel="stylesheet" href="/shared/styles.css?v=2" />
   </head>
   <body>
-    <div class="wrap" style="max-width: 480px; text-align: center">
-      <header class="muni-header" style="text-align: center">
+    <div class="portal-wrap">
+      <header class="muni-header">
         <img
           src="https://raw.githubusercontent.com/enzomantay-del/control-asistencia-municipal/main/web/shared/logo-municipalidad.png?v=4"
           alt="Municipalidad de Jardín América"
-          style="margin: 0 auto"
           decoding="async"
           onerror="this.onerror=null;this.src='/shared/logo-municipalidad.png?v=4'"
         />
       </header>
-      <h1>Asistencia municipal</h1>
-      <p class="sub">Un solo enlace para todo el personal. Cada uno entra con su <strong>legajo</strong> y su <strong>PIN</strong>.</p>
-
-      <div class="card">
-        <p id="link-text" class="sub" style="word-break: break-all; font-size: 0.85rem"></p>
-        <a id="btn-abrir" class="card" href="/empleado/" style="display: block; text-decoration: none; color: var(--accent); font-weight: 700; padding: 1rem">
-          Abrir marcación en el celular
-        </a>
-        <button type="button" id="btn-copiar">Copiar link para WhatsApp</button>
-        <button type="button" id="btn-compartir" class="secondary" style="margin-top: 0.5rem">Compartir…</button>
-        <img id="qr" alt="QR del link" width="220" height="220" style="margin-top: 1rem; border-radius: 8px; display: none" />
-      </div>
-
-      <p class="sub">
-        Supervisor: <a href="/admin/" style="color: var(--accent)">panel de control</a>
-        · Encargados: <a href="/encargados/" style="color: var(--accent)">solo consulta</a>
+      <h1>Sistema de asistencia</h1>
+      <p class="sub portal-lead">
+        Ingresá según tu rol. El supervisor asigna usuario y clave (o legajo y PIN para el personal).
       </p>
+
+      <div id="portal-msg" class="msg" style="display: none"></div>
+
+      <p id="shortcut-personal" class="shortcut-link" style="display: none">
+        <a href="/empleado/">Continuar como personal →</a>
+      </p>
+      <p id="shortcut-encargado" class="shortcut-link" style="display: none">
+        <a href="/encargados/">Continuar como encargado/a →</a>
+      </p>
+      <p id="shortcut-supervisor" class="shortcut-link" style="display: none">
+        <a href="/admin/">Continuar como supervisor/a →</a>
+      </p>
+
+      <details class="card portal-panel" name="acceso" id="panel-personal">
+        <summary><span class="portal-role">Personal</span><span class="portal-hint">Legajo y PIN</span></summary>
+        <p class="sub portal-panel-desc">Marcá entrada y salida en tu puesto desde el celular.</p>
+        <label for="p-legajo">Legajo</label>
+        <input id="p-legajo" autocomplete="username" placeholder="Ej. 00001" />
+        <label for="p-pin">PIN (contraseña personal)</label>
+        <input id="p-pin" type="password" autocomplete="current-password" placeholder="Asignado por el supervisor" />
+        <button type="button" id="btn-login-personal">Ingresar</button>
+      </details>
+
+      <details class="card portal-panel" name="acceso" id="panel-encargado">
+        <summary><span class="portal-role">Encargado/a de área</span><span class="portal-hint">Usuario y clave</span></summary>
+        <p class="sub portal-panel-desc">Consultá la asistencia de tu equipo (solo lectura).</p>
+        <label for="e-user">Usuario</label>
+        <input id="e-user" autocomplete="username" />
+        <label for="e-pass">Clave</label>
+        <input id="e-pass" type="password" autocomplete="current-password" />
+        <button type="button" id="btn-login-encargado">Ingresar</button>
+      </details>
+
+      <details class="card portal-panel" name="acceso" id="panel-supervisor">
+        <summary><span class="portal-role">Supervisor/a</span><span class="portal-hint">Usuario y clave</span></summary>
+        <p class="sub portal-panel-desc">Gestioná lugares, personal, encargados y marcaciones.</p>
+        <label for="s-user">Usuario</label>
+        <input id="s-user" autocomplete="username" />
+        <label for="s-pass">Clave</label>
+        <input id="s-pass" type="password" autocomplete="current-password" />
+        <button type="button" id="btn-login-supervisor">Ingresar</button>
+      </details>
+
+      <details class="card portal-share">
+        <summary class="sub" style="margin: 0; cursor: pointer">Compartir enlace con el personal</summary>
+        <p id="link-text" class="sub" style="word-break: break-all; font-size: 0.85rem; margin-top: 0.75rem"></p>
+        <button type="button" id="btn-copiar">Copiar mensaje para WhatsApp</button>
+        <button type="button" id="btn-compartir" class="secondary" style="margin-top: 0.5rem">Compartir…</button>
+        <img id="qr" alt="QR del sistema" width="200" height="200" class="portal-qr" />
+      </details>
     </div>
     <script type="module">
-      import { api } from "/shared/api.js";
+      import { api, clearToken, deviceId, getToken, setToken } from "/shared/api.js";
+
+      const msgEl = document.getElementById("portal-msg");
+      const panels = {
+        personal: document.getElementById("panel-personal"),
+        encargado: document.getElementById("panel-encargado"),
+        supervisor: document.getElementById("panel-supervisor"),
+      };
+
+      function showMsg(text, kind = "err") {
+        msgEl.textContent = text;
+        msgEl.className = `msg ${kind}`;
+        msgEl.style.display = "block";
+      }
+
+      const perfil = new URLSearchParams(location.search).get("perfil");
+      if (perfil && panels[perfil]) {
+        panels[perfil].open = true;
+      }
+
+      if (getToken("emp")) document.getElementById("shortcut-personal").style.display = "block";
+      if (getToken("encargado")) document.getElementById("shortcut-encargado").style.display = "block";
+      if (getToken("admin")) document.getElementById("shortcut-supervisor").style.display = "block";
 
       const info = await api("/api/public/info");
-      const url = info.empleado_url;
+      const url = info.portal_url || info.empleado_url || location.origin + "/";
       document.getElementById("link-text").textContent = url;
-      document.getElementById("btn-abrir").href = url;
       const qr = document.getElementById("qr");
-      qr.src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(url)}`;
-      qr.style.display = "inline-block";
+      qr.src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(url)}`;
 
       document.getElementById("btn-copiar").onclick = async () => {
         await navigator.clipboard.writeText(info.mensaje_whatsapp || url);
-        document.getElementById("btn-copiar").textContent = "¡Copiado! Pegá en WhatsApp";
+        document.getElementById("btn-copiar").textContent = "¡Copiado!";
         setTimeout(() => {
-          document.getElementById("btn-copiar").textContent = "Copiar link para WhatsApp";
+          document.getElementById("btn-copiar").textContent = "Copiar mensaje para WhatsApp";
         }, 2500);
       };
 
@@ -64,7 +120,61 @@
           } catch (_) {}
         }
         await navigator.clipboard.writeText(text);
-        alert("Texto copiado. Pegalo en el grupo de WhatsApp del personal.");
+        showMsg("Texto copiado. Pegalo en WhatsApp.", "ok");
+      };
+
+      document.getElementById("btn-login-personal").onclick = async () => {
+        msgEl.style.display = "none";
+        try {
+          const data = await api("/api/empleado/login", {
+            method: "POST",
+            body: JSON.stringify({
+              legajo: document.getElementById("p-legajo").value.trim(),
+              pin: document.getElementById("p-pin").value,
+              dispositivo_id: deviceId(),
+            }),
+          });
+          setToken("emp", data.token);
+          sessionStorage.setItem("emp_profile", JSON.stringify(data.empleado));
+          location.href = "/empleado/";
+        } catch (e) {
+          showMsg(e.message, "err");
+        }
+      };
+
+      document.getElementById("btn-login-encargado").onclick = async () => {
+        msgEl.style.display = "none";
+        try {
+          const data = await api("/api/encargado/login", {
+            method: "POST",
+            body: JSON.stringify({
+              usuario: document.getElementById("e-user").value,
+              password: document.getElementById("e-pass").value,
+            }),
+          });
+          setToken("encargado", data.token);
+          localStorage.setItem("asist_enc_nombre", data.encargado.nombre);
+          location.href = "/encargados/";
+        } catch (e) {
+          showMsg(e.message, "err");
+        }
+      };
+
+      document.getElementById("btn-login-supervisor").onclick = async () => {
+        msgEl.style.display = "none";
+        try {
+          const data = await api("/api/admin/login", {
+            method: "POST",
+            body: JSON.stringify({
+              usuario: document.getElementById("s-user").value,
+              password: document.getElementById("s-pass").value,
+            }),
+          });
+          setToken("admin", data.token);
+          location.href = "/admin/";
+        } catch (e) {
+          showMsg(e.message, "err");
+        }
       };
     </script>
   </body>

@@ -19,18 +19,20 @@ app.set("trust proxy", 1);
 app.use(cors());
 app.use(express.json());
 
-function urlEmpleados(req) {
+function urlSistema(req) {
   const base = config.publicUrl || `${req.protocol}://${req.get("host")}`;
-  return `${base.replace(/\/$/, "")}/empleado/`;
+  return `${base.replace(/\/$/, "")}/`;
 }
 
 app.get("/api/public/info", (req, res) => {
+  const portal = urlSistema(req);
   res.json({
-    empleado_url: urlEmpleados(req),
-    titulo: "Asistencia municipal",
+    portal_url: portal,
+    empleado_url: portal,
+    titulo: "Sistema de asistencia",
     mensaje_whatsapp:
-      "Para marcar entrada y salida en tu puesto, abrí este link en el celular, agregalo a inicio si te lo pide, y entrá con tu legajo y PIN personal (cada uno el suyo):\n" +
-      urlEmpleados(req),
+      "Sistema de asistencia municipal — para marcar entrada y salida, abrí este enlace en el celular, elegí «Personal» e ingresá con tu legajo y PIN (cada uno el suyo):\n" +
+      portal,
   });
 });
 
@@ -555,6 +557,7 @@ app.use("/admin", express.static(join(WEB, "admin"), { index: "index.html" }));
 app.get("/", (_req, res) => res.sendFile(join(WEB, "index.html")));
 
 app.listen(config.port, config.host, () => {
+  console.log(`Sistema:     http://127.0.0.1:${config.port}/`);
   console.log(`Supervisor:  http://127.0.0.1:${config.port}/admin/`);
-  console.log(`Empleados:   http://127.0.0.1:${config.port}/empleado/  (mismo link para todos)`);
+  console.log(`Empleados:   http://127.0.0.1:${config.port}/empleado/`);
 });

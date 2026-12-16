@@ -3,8 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Asistencia — Supervisor</title>
-    <link rel="stylesheet" href="/shared/styles.css" />
+    <title>Sistema de asistencia — Supervisor</title>
+    <link rel="stylesheet" href="/shared/styles.css?v=2" />
+    <script>
+      try {
+        if (!localStorage.getItem("asist_admin_token")) location.replace("/?perfil=supervisor");
+      } catch (_) {}
+    </script>
   </head>
   <body>
     <div class="admin-wrap">
@@ -16,22 +21,13 @@
           onerror="this.onerror=null;this.src='/shared/logo-municipalidad.png?v=4'"
         />
       </header>
+      <a href="/" class="back-home">← Volver al inicio</a>
+      <p class="page-role">Sistema de asistencia</p>
       <h1>Panel supervisor</h1>
       <p class="sub">Control de asistencia del personal en puestos remotos.</p>
       <div id="msg" class="msg" style="display: none"></div>
 
-      <section id="login-view" class="card">
-        <label>Usuario</label>
-        <input id="user" autocomplete="username" />
-        <label>Clave</label>
-        <input id="pass" type="password" autocomplete="current-password" />
-        <button type="button" id="btn-login">Entrar</button>
-        <p class="sub" style="margin-top: 0.75rem">
-          Clave inicial en <code>server/.env</code> (variable <code>ADMIN_PASSWORD</code>).
-        </p>
-      </section>
-
-      <section id="panel" style="display: none">
+      <section id="panel">
         <div class="row" style="margin-bottom: 1rem">
           <button type="button" id="btn-refresh">Actualizar</button>
           <button type="button" id="btn-export" class="secondary">Exportar CSV (31 días)</button>
@@ -40,7 +36,7 @@
 
         <div class="card" id="share-card">
           <h2 style="font-size: 1.05rem; margin-top: 0">Link para el personal (compartir)</h2>
-          <p class="sub">Mismo enlace para todos los celulares. Cada agente usa su legajo y PIN.</p>
+          <p class="sub">Enlace al inicio del sistema. El personal elige «Personal» e ingresa con legajo y PIN.</p>
           <p id="share-url" style="word-break: break-all; font-size: 0.9rem"></p>
           <div class="row">
             <button type="button" id="btn-copy-workers">Copiar para WhatsApp</button>
@@ -52,6 +48,7 @@
 
         <div class="card">
           <h2 style="font-size: 1.05rem; margin-top: 0">Hoy</h2>
+          <div class="table-wrap">
           <table>
             <thead>
               <tr>
@@ -65,6 +62,7 @@
             </thead>
             <tbody id="tbl-hoy"></tbody>
           </table>
+          </div>
         </div>
 
         <div class="card">
@@ -119,6 +117,7 @@
             <select id="emp-filter-sector"></select>
             <select id="emp-filter-enc"></select>
           </div>
+          <div class="table-wrap">
           <table>
             <thead>
               <tr>
@@ -133,6 +132,7 @@
             </thead>
             <tbody id="tbl-empleados"></tbody>
           </table>
+          </div>
         </div>
 
         <div class="card" id="edit-emp-card" style="display: none">
@@ -164,7 +164,8 @@
           <p class="sub" style="margin: 0.35rem 0">Personal a cargo (filtrá y tildá en la primera columna):</p>
           <div id="enc-emp-checks"></div>
           <button type="button" id="btn-encargado">Alta encargado</button>
-          <table style="margin-top: 1rem">
+          <div class="table-wrap" style="margin-top: 1rem">
+          <table>
             <thead>
               <tr>
                 <th>Usuario</th>
@@ -177,6 +178,7 @@
             </thead>
             <tbody id="tbl-encargados"></tbody>
           </table>
+          </div>
         </div>
 
         <div class="card" id="edit-enc-card" style="display: none">
@@ -197,6 +199,7 @@
 
         <div class="card">
           <h2 style="font-size: 1.05rem; margin-top: 0">Últimas marcaciones</h2>
+          <div class="table-wrap">
           <table>
             <thead>
               <tr>
@@ -209,10 +212,12 @@
             </thead>
             <tbody id="tbl-marc"></tbody>
           </table>
+          </div>
         </div>
 
         <div class="card">
           <h2 style="font-size: 1.05rem; margin-top: 0">Intentos rechazados</h2>
+          <div class="table-wrap">
           <table>
             <thead>
               <tr>
@@ -224,6 +229,7 @@
             </thead>
             <tbody id="tbl-fail"></tbody>
           </table>
+          </div>
         </div>
       </section>
     </div>
@@ -394,7 +400,7 @@
             <td>${nombres || "—"}</td>
             <td>${badgeActivo(e.activo !== false)}</td>
             <td>${cel}<br/><button type="button" class="secondary liberar-cel" data-id="${e.id}" data-legajo="${e.legajo}" style="margin-top:0.25rem;padding:0.35rem;font-size:0.7rem;width:auto">Liberar celular</button></td>
-            <td>
+            <td class="actions-cell">
               <button type="button" class="secondary btn-edit-emp" data-id="${e.id}" style="padding:0.35rem;font-size:0.7rem;width:auto">Editar</button>
               <button type="button" class="secondary btn-toggle-emp" data-id="${e.id}" data-activo="${e.activo !== false}" style="padding:0.35rem;font-size:0.7rem;width:auto">${e.activo === false ? "Alta" : "Baja"}</button>
               <button type="button" class="secondary btn-del-emp" data-id="${e.id}" data-legajo="${e.legajo}" style="padding:0.35rem;font-size:0.7rem;width:auto">Eliminar</button>
@@ -442,25 +448,6 @@
           )
           .join("");
       }
-
-      document.getElementById("btn-login").onclick = async () => {
-        try {
-          const data = await api("/api/admin/login", {
-            method: "POST",
-            body: JSON.stringify({
-              usuario: document.getElementById("user").value,
-              password: document.getElementById("pass").value,
-            }),
-          });
-          setToken("admin", data.token);
-          document.getElementById("login-view").style.display = "none";
-          document.getElementById("panel").style.display = "block";
-          await loadShareInfo();
-          await loadAll();
-        } catch (e) {
-          showMsg(e.message, "err");
-        }
-      };
 
       document.getElementById("btn-copy-workers").onclick = async () => {
         const text = shareInfo?.mensaje_whatsapp || shareInfo?.empleado_url || "";
@@ -593,7 +580,7 @@
       document.getElementById("btn-refresh").onclick = () => loadAll().catch((e) => showMsg(e.message, "err"));
       document.getElementById("btn-logout").onclick = () => {
         clearToken("admin");
-        location.reload();
+        location.href = "/";
       };
 
       document.getElementById("btn-export").onclick = () => {
@@ -778,15 +765,12 @@
         document.getElementById("edit-enc-card").style.display = "none";
       };
 
-      if (getToken("admin")) {
-        document.getElementById("login-view").style.display = "none";
-        document.getElementById("panel").style.display = "block";
-        loadShareInfo()
-          .then(loadAll)
-          .catch(() => {
-            clearToken("admin");
-          });
-      }
+      loadShareInfo()
+        .then(loadAll)
+        .catch(() => {
+          clearToken("admin");
+          location.href = "/?perfil=supervisor";
+        });
     </script>
   </body>
 </html>
