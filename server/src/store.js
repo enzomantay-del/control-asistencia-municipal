@@ -43,6 +43,16 @@ function migrate() {
       e.lugar_ids = e.lugar_id != null ? [e.lugar_id] : [];
       dirty = true;
     }
+    if (e.sector == null) {
+      e.sector = "";
+      dirty = true;
+    }
+  }
+  for (const enc of state.encargados) {
+    if (enc.sector == null) {
+      enc.sector = "";
+      dirty = true;
+    }
   }
   if (dirty) save();
 }
@@ -84,6 +94,7 @@ function seedDemo() {
     lugar_ids: [lugarId],
     activo: true,
     dispositivo_id: null,
+    sector: "Turismo",
   });
   save();
 }

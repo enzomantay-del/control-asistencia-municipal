@@ -101,8 +101,10 @@
             <input id="e-nombre" placeholder="Nombre completo" />
             <input id="e-pin" placeholder="PIN inicial" />
           </div>
-          <p class="sub" style="margin: 0.35rem 0">Lugares donde puede marcar (uno o más):</p>
-          <div id="e-lugares-checks" class="sub"></div>
+          <label>Sector</label>
+          <select id="e-sector" class="sector-select"></select>
+          <p class="sub" style="margin: 0.35rem 0">Lugares donde puede marcar (tildá en la primera columna):</p>
+          <div id="e-lugares-checks"></div>
           <button type="button" id="btn-empleado">Alta empleado</button>
           <p class="sub" style="margin-top: 0.75rem; margin-bottom: 0">
             Primero tocá <strong>Guardar lugar</strong> arriba. Después del alta, mirá la lista de abajo o la tabla
@@ -112,11 +114,17 @@
 
         <div class="card">
           <h2 style="font-size: 1.05rem; margin-top: 0">Personal cargado</h2>
+          <div class="emp-list-filters">
+            <input type="search" id="emp-filter-q" placeholder="Buscar legajo o nombre…" autocomplete="off" />
+            <select id="emp-filter-sector"></select>
+            <select id="emp-filter-enc"></select>
+          </div>
           <table>
             <thead>
               <tr>
                 <th>Legajo</th>
                 <th>Nombre</th>
+                <th>Sector</th>
                 <th>Lugares</th>
                 <th>Estado</th>
                 <th>Celular</th>
@@ -135,6 +143,8 @@
             <input id="edit-e-nombre" placeholder="Nombre" />
             <input id="edit-e-pin" placeholder="PIN nuevo (opcional)" />
           </div>
+          <label>Sector</label>
+          <select id="edit-e-sector" class="sector-select"></select>
           <p class="sub" style="margin: 0.35rem 0">Lugares asignados:</p>
           <div id="edit-e-lugares-checks"></div>
           <button type="button" id="btn-save-emp">Guardar cambios</button>
@@ -149,14 +159,17 @@
             <input id="enc-nombre" placeholder="Nombre encargado" />
             <input id="enc-pass" placeholder="Clave inicial" />
           </div>
-          <p class="sub" style="margin: 0.35rem 0">Personal a cargo:</p>
-          <div id="enc-emp-checks" class="sub"></div>
+          <label>Sector del encargado</label>
+          <select id="enc-sector" class="sector-select"></select>
+          <p class="sub" style="margin: 0.35rem 0">Personal a cargo (filtrá y tildá en la primera columna):</p>
+          <div id="enc-emp-checks"></div>
           <button type="button" id="btn-encargado">Alta encargado</button>
           <table style="margin-top: 1rem">
             <thead>
               <tr>
                 <th>Usuario</th>
                 <th>Nombre</th>
+                <th>Sector</th>
                 <th>Personal</th>
                 <th>Estado</th>
                 <th>Acciones</th>
@@ -174,6 +187,8 @@
             <input id="edit-enc-nombre" placeholder="Nombre" />
             <input id="edit-enc-pass" placeholder="Clave nueva (opcional)" />
           </div>
+          <label>Sector</label>
+          <select id="edit-enc-sector" class="sector-select"></select>
           <p class="sub" style="margin: 0.35rem 0">Personal a cargo:</p>
           <div id="edit-enc-emp-checks"></div>
           <button type="button" id="btn-save-enc">Guardar</button>
@@ -216,6 +231,12 @@
     <script type="module">
       import { api, apiBase, authHeaders, clearToken, getToken, setToken } from "/shared/api.js";
       import { flashNear } from "/shared/toast.js";
+      import {
+        fillSectorSelect,
+        mountEmpleadoPick,
+        mountLugarPick,
+        pickSelected,
+      } from "/shared/pickList.js?v=1";
 
       const msg = document.getElementById("msg");
       let shareInfo = null;
@@ -250,47 +271,53 @@
           : `<span class="badge bad">Baja</span>`;
       }
 
-      function renderChecks(containerId, lugares, selected = []) {
-        const el = document.getElementById(containerId);
-        const activos = lugares.filter((l) => l.activo !== false);
-        if (!activos.length) {
-          el.innerHTML = "<em>Primero guardá al menos un lugar activo.</em>";
-          return;
-        }
-        const set = new Set(selected.map(Number));
-        el.innerHTML = activos
-          .map(
-            (l) =>
-              `<label style="display:block;margin:0.3rem 0"><input type="checkbox" value="${l.id}" ${
-                set.has(l.id) ? "checked" : ""
-              } /> ${l.nombre}</label>`
-          )
-          .join("");
+      fillSectorSelect(document.getElementById("e-sector"));
+      fillSectorSelect(document.getElementById("edit-e-sector"));
+      fillSectorSelect(document.getElementById("enc-sector"));
+      fillSectorSelect(document.getElementById("edit-enc-sector"));
+      fillSectorSelect(document.getElementById("emp-filter-sector"), "Todos los sectores");
+
+      function remountEncEmpPick(containerId, selected = []) {
+        const sector =
+          containerId === "enc-emp-checks"
+            ? document.getElementById("enc-sector").value
+            : document.getElementById("edit-enc-sector").value;
+        mountEmpleadoPick(containerId, {
+          empleados: cacheEmpleados,
+          encargados: cacheEncargados,
+          selected,
+          sectorPrefilter: sector || "",
+        });
       }
 
-      function checksSelected(containerId) {
-        return [...document.querySelectorAll(`#${containerId} input[type=checkbox]:checked`)].map((c) =>
-          Number(c.value)
-        );
+      function applyEmpListFilter() {
+        const q = document.getElementById("emp-filter-q").value.trim().toLowerCase();
+        const sec = document.getElementById("emp-filter-sector").value;
+        const encId = document.getElementById("emp-filter-enc").value
+          ? Number(document.getElementById("emp-filter-enc").value)
+          : null;
+        document.querySelectorAll("#tbl-empleados tr[data-emp-id]").forEach((tr) => {
+          let ok = true;
+          if (sec && tr.dataset.sector !== sec) ok = false;
+          if (encId) {
+            const ids = tr.dataset.encIds ? tr.dataset.encIds.split(",").map(Number).filter(Boolean) : [];
+            if (!ids.includes(encId)) ok = false;
+          }
+          if (q) {
+            const hay = `${tr.dataset.legajo} ${tr.dataset.nombre}`.toLowerCase();
+            if (!hay.includes(q)) ok = false;
+          }
+          tr.style.display = ok ? "" : "none";
+        });
       }
 
-      function renderEmpChecks(containerId, empleados, selected = []) {
-        const el = document.getElementById(containerId);
-        const activos = empleados.filter((e) => e.activo !== false);
-        if (!activos.length) {
-          el.innerHTML = "<em>Primero cargá empleados.</em>";
-          return;
-        }
-        const set = new Set(selected.map(Number));
-        el.innerHTML = activos
-          .map(
-            (e) =>
-              `<label style="display:block;margin:0.3rem 0"><input type="checkbox" value="${e.id}" ${
-                set.has(e.id) ? "checked" : ""
-              } /> ${e.legajo} — ${e.nombre}</label>`
-          )
-          .join("");
-      }
+      document.getElementById("emp-filter-q").addEventListener("input", applyEmpListFilter);
+      document.getElementById("emp-filter-sector").addEventListener("change", applyEmpListFilter);
+      document.getElementById("emp-filter-enc").addEventListener("change", applyEmpListFilter);
+      document.getElementById("enc-sector").addEventListener("change", () => remountEncEmpPick("enc-emp-checks"));
+      document.getElementById("edit-enc-sector").addEventListener("change", () => {
+        remountEncEmpPick("edit-enc-emp-checks", pickSelected("edit-enc-emp-checks"));
+      });
 
       let cacheLugares = [];
       let cacheEmpleados = [];
@@ -332,8 +359,21 @@
           })
           .join("");
 
-        renderChecks("e-lugares-checks", lugares);
-        renderEmpChecks("enc-emp-checks", empleados, []);
+        mountLugarPick("e-lugares-checks", { lugares, selected: [] });
+        remountEncEmpPick("enc-emp-checks", []);
+
+        const encIdsPorEmp = new Map();
+        for (const enc of encargados) {
+          for (const id of enc.empleado_ids || []) {
+            if (!encIdsPorEmp.has(id)) encIdsPorEmp.set(id, []);
+            encIdsPorEmp.get(id).push(enc.id);
+          }
+        }
+
+        const empFilterEnc = document.getElementById("emp-filter-enc");
+        empFilterEnc.innerHTML =
+          `<option value="">Filtrar por encargado</option>` +
+          encargados.map((e) => `<option value="${e.id}">${e.nombre}</option>`).join("");
 
         const lugarNombre = Object.fromEntries(lugares.map((l) => [l.id, l.nombre]));
         document.getElementById("tbl-empleados").innerHTML = empleados.length
@@ -346,8 +386,11 @@
                 const cel = e.dispositivo_id
                   ? `<span class="badge ok">Vinculado</span>`
                   : `<span class="badge warn">Sin vincular</span>`;
-                return `<tr>
+                const encIds = (encIdsPorEmp.get(e.id) || []).join(",");
+                const nomAttr = String(e.nombre).replace(/"/g, "'");
+                return `<tr data-emp-id="${e.id}" data-legajo="${e.legajo}" data-nombre="${nomAttr}" data-sector="${e.sector || ""}" data-enc-ids="${encIds}">
             <td>${e.legajo}</td><td>${e.nombre}</td>
+            <td>${e.sector || "—"}</td>
             <td>${nombres || "—"}</td>
             <td>${badgeActivo(e.activo !== false)}</td>
             <td>${cel}<br/><button type="button" class="secondary liberar-cel" data-id="${e.id}" data-legajo="${e.legajo}" style="margin-top:0.25rem;padding:0.35rem;font-size:0.7rem;width:auto">Liberar celular</button></td>
@@ -358,7 +401,8 @@
             </td></tr>`;
               })
               .join("")
-          : `<tr><td colspan="6" class="sub">Todavía no hay empleados.</td></tr>`;
+          : `<tr><td colspan="7" class="sub">Todavía no hay empleados.</td></tr>`;
+        applyEmpListFilter();
 
         document.getElementById("tbl-encargados").innerHTML = encargados.length
           ? encargados
@@ -369,6 +413,7 @@
                   .join(", ");
                 return `<tr>
               <td>${enc.usuario}</td><td>${enc.nombre}</td>
+              <td>${enc.sector || "—"}</td>
               <td>${nombres || "—"}</td>
               <td>${badgeActivo(enc.activo !== false)}</td>
               <td>
@@ -378,7 +423,7 @@
               </td></tr>`;
               })
               .join("")
-          : `<tr><td colspan="5" class="sub">Sin encargados cargados.</td></tr>`;
+          : `<tr><td colspan="6" class="sub">Sin encargados cargados.</td></tr>`;
 
         document.getElementById("tbl-marc").innerHTML = marc
           .slice(0, 40)
@@ -505,7 +550,8 @@
           document.getElementById("edit-e-legajo").value = e.legajo;
           document.getElementById("edit-e-nombre").value = e.nombre;
           document.getElementById("edit-e-pin").value = "";
-          renderChecks("edit-e-lugares-checks", cacheLugares, e.lugar_ids || []);
+          document.getElementById("edit-e-sector").value = e.sector || "";
+          mountLugarPick("edit-e-lugares-checks", { lugares: cacheLugares, selected: e.lugar_ids || [] });
           document.getElementById("edit-emp-card").style.display = "block";
         }
         if (tog) {
@@ -527,7 +573,8 @@
         const id = document.getElementById("edit-e-id").value;
         const body = {
           nombre: document.getElementById("edit-e-nombre").value,
-          lugar_ids: checksSelected("edit-e-lugares-checks"),
+          sector: document.getElementById("edit-e-sector").value,
+          lugar_ids: pickSelected("edit-e-lugares-checks"),
         };
         const pin = document.getElementById("edit-e-pin").value;
         if (pin) body.pin = pin;
@@ -599,10 +646,15 @@
         const legajo = document.getElementById("e-legajo").value.trim();
         const nombre = document.getElementById("e-nombre").value.trim();
         const pin = document.getElementById("e-pin").value;
-        const lugar_ids = checksSelected("e-lugares-checks");
+        const lugar_ids = pickSelected("e-lugares-checks");
+        const sector = document.getElementById("e-sector").value;
 
         if (!legajo || !nombre) {
           flashNear(btn, "Completá legajo y nombre.", "err", 2500);
+          return;
+        }
+        if (!sector) {
+          flashNear(btn, "Elegí el sector del empleado.", "err", 2500);
           return;
         }
         if (!pin || pin.length < 4) {
@@ -624,11 +676,12 @@
           await api("/api/admin/empleados", {
             method: "POST",
             headers: authHeaders("admin"),
-            body: JSON.stringify({ legajo, nombre, pin, lugar_ids }),
+            body: JSON.stringify({ legajo, nombre, pin, sector, lugar_ids }),
           });
           document.getElementById("e-legajo").value = "";
           document.getElementById("e-nombre").value = "";
           document.getElementById("e-pin").value = "";
+          document.getElementById("e-sector").value = "";
           flashNear(btn, `${nombre} cargado/a (legajo ${legajo.toUpperCase()}).`, "ok", 1200);
           await loadAll();
         } catch (e) {
@@ -646,6 +699,11 @@
       document.getElementById("btn-encargado").onclick = async () => {
         const btn = document.getElementById("btn-encargado");
         try {
+          const sector = document.getElementById("enc-sector").value;
+          if (!sector) {
+            flashNear(btn, "Elegí el sector del encargado.", "err", 2500);
+            return;
+          }
           await api("/api/admin/encargados", {
             method: "POST",
             headers: authHeaders("admin"),
@@ -653,12 +711,14 @@
               usuario: document.getElementById("enc-usuario").value,
               nombre: document.getElementById("enc-nombre").value,
               password: document.getElementById("enc-pass").value,
-              empleado_ids: checksSelected("enc-emp-checks"),
+              sector,
+              empleado_ids: pickSelected("enc-emp-checks"),
             }),
           });
           document.getElementById("enc-usuario").value = "";
           document.getElementById("enc-nombre").value = "";
           document.getElementById("enc-pass").value = "";
+          document.getElementById("enc-sector").value = "";
           flashNear(btn, "Encargado creado.", "ok", 1200);
           await loadAll();
         } catch (e) {
@@ -678,7 +738,8 @@
           document.getElementById("edit-enc-usuario").value = enc.usuario;
           document.getElementById("edit-enc-nombre").value = enc.nombre;
           document.getElementById("edit-enc-pass").value = "";
-          renderEmpChecks("edit-enc-emp-checks", cacheEmpleados, enc.empleado_ids || []);
+          document.getElementById("edit-enc-sector").value = enc.sector || "";
+          remountEncEmpPick("edit-enc-emp-checks", enc.empleado_ids || []);
           document.getElementById("edit-enc-card").style.display = "block";
         }
         if (tog) {
@@ -700,7 +761,8 @@
         const id = document.getElementById("edit-enc-id").value;
         const body = {
           nombre: document.getElementById("edit-enc-nombre").value,
-          empleado_ids: checksSelected("edit-enc-emp-checks"),
+          sector: document.getElementById("edit-enc-sector").value,
+          empleado_ids: pickSelected("edit-enc-emp-checks"),
         };
         const password = document.getElementById("edit-enc-pass").value;
         if (password) body.password = password;

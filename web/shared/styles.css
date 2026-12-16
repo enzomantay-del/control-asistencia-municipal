@@ -217,6 +217,106 @@ th {
   min-width: 140px;
 }
 
+.pick-panel {
+  margin: 0.5rem 0 0.75rem;
+}
+
+.pick-panel .sub.pick-summary {
+  margin: 0.35rem 0 0.5rem;
+}
+
+.pick-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.pick-toolbar--grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr auto auto;
+  gap: 0.5rem;
+}
+
+@media (max-width: 720px) {
+  .pick-toolbar--grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.pick-toolbar input.pick-filter,
+.pick-toolbar select {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.pick-toolbar button {
+  padding: 0.5rem 0.65rem;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.pick-scroll {
+  max-height:  min(320px, 45vh);
+  overflow: auto;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  background: #0f172a;
+}
+
+.pick-table {
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+.pick-table th {
+  position: sticky;
+  top: 0;
+  background: #1e293b;
+  z-index: 1;
+}
+
+.pick-table th:first-child,
+.pick-table td:first-child {
+  width: 2.25rem;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.pick-table tr:hover td {
+  background: rgba(51, 65, 85, 0.35);
+}
+
+.pick-panel input[type="checkbox"].pick-row-cb {
+  width: 1.05rem;
+  height: 1.05rem;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+
+select.sector-select {
+  margin-bottom: 0.75rem;
+}
+
+.emp-list-filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+@media (max-width: 640px) {
+  .emp-list-filters {
+    grid-template-columns: 1fr;
+  }
+}
+
+.emp-list-filters input,
+.emp-list-filters select {
+  margin-bottom: 0;
+}
+
 #video {
   width: 100%;
   border-radius: 8px;

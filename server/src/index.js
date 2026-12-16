@@ -9,6 +9,7 @@ import { fileURLToPath } from "url";
 import { config } from "./config.js";
 import { store, registrarFallo } from "./db.js";
 import { lugarIdsDeEmpleado, nombresLugaresEmpleado, resolverLugarPorGps } from "./empleadoLugares.js";
+import { SECTORES, normalizarSector, sectorValido } from "./sectors.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WEB = join(__dirname, "..", "..", "web");
@@ -254,6 +255,10 @@ app.post("/api/empleado/marcar", authEmpleado, (req, res) => {
   });
 });
 
+app.get("/api/admin/sectores", authAdmin, (_req, res) => {
+  res.json(SECTORES);
+});
+
 app.get("/api/admin/lugares", authAdmin, (_req, res) => {
   res.json(store.lugares.map(lugarPublico));
 });
@@ -312,13 +317,16 @@ function normalizarLugarIds(body) {
 }
 
 app.post("/api/admin/empleados", authAdmin, (req, res) => {
-  const { legajo, nombre, pin } = req.body || {};
+  const { legajo, nombre, pin, sector } = req.body || {};
   const lugarIds = normalizarLugarIds(req.body || {});
   const leg = String(legajo || "")
     .trim()
     .toUpperCase();
   if (!leg || !String(nombre || "").trim()) {
     return res.status(400).json({ detail: "Faltan legajo o nombre" });
+  }
+  if (!sectorValido(sector)) {
+    return res.status(400).json({ detail: "Elegí un sector válido" });
   }
   if (!pin || String(pin).length < 4) {
     return res.status(400).json({ detail: "El PIN debe tener al menos 4 caracteres" });
@@ -332,6 +340,7 @@ app.post("/api/admin/empleados", authAdmin, (req, res) => {
   const id = store.addEmpleado({
     legajo: leg,
     nombre: String(nombre).trim(),
+    sector: normalizarSector(sector),
     pin_hash: bcrypt.hashSync(String(pin), 10),
     lugar_ids: lugarIds,
   });
@@ -341,10 +350,16 @@ app.post("/api/admin/empleados", authAdmin, (req, res) => {
 app.patch("/api/admin/empleados/:id", authAdmin, (req, res) => {
   const emp = store.findEmpleado(Number(req.params.id));
   if (!emp) return res.status(404).json({ detail: "Empleado no encontrado" });
-  const { nombre, pin, activo } = req.body || {};
+  const { nombre, pin, activo, sector } = req.body || {};
   const patch = {};
   if (nombre != null) patch.nombre = String(nombre).trim();
   if (activo != null) patch.activo = !!activo;
+  if (sector != null) {
+    if (!sectorValido(sector)) {
+      return res.status(400).json({ detail: "Sector inválido" });
+    }
+    patch.sector = normalizarSector(sector);
+  }
   if (pin && String(pin).length >= 4) {
     patch.pin_hash = bcrypt.hashSync(String(pin), 10);
     patch.dispositivo_id = null;
@@ -377,12 +392,15 @@ app.get("/api/admin/encargados", authAdmin, (_req, res) => {
 });
 
 app.post("/api/admin/encargados", authAdmin, (req, res) => {
-  const { usuario, nombre, password, empleado_ids: empIds } = req.body || {};
+  const { usuario, nombre, password, empleado_ids: empIds, sector } = req.body || {};
   const u = String(usuario || "")
     .trim()
     .toLowerCase();
   if (!u || !String(nombre || "").trim() || !password || String(password).length < 4) {
     return res.status(400).json({ detail: "Usuario, nombre y clave (4+) obligatorios" });
+  }
+  if (!sectorValido(sector)) {
+    return res.status(400).json({ detail: "Elegí un sector válido" });
   }
   if (store.findEncargadoByUsuario(u)) {
     return res.status(400).json({ detail: "Usuario ya existe" });
@@ -391,6 +409,7 @@ app.post("/api/admin/encargados", authAdmin, (req, res) => {
   const id = store.addEncargado({
     usuario: u,
     nombre: String(nombre).trim(),
+    sector: normalizarSector(sector),
     password_hash: bcrypt.hashSync(String(password), 10),
     empleado_ids: ids,
   });
@@ -400,10 +419,16 @@ app.post("/api/admin/encargados", authAdmin, (req, res) => {
 app.patch("/api/admin/encargados/:id", authAdmin, (req, res) => {
   const enc = store.findEncargado(Number(req.params.id));
   if (!enc) return res.status(404).json({ detail: "No encontrado" });
-  const { nombre, password, activo, empleado_ids: empIds } = req.body || {};
+  const { nombre, password, activo, empleado_ids: empIds, sector } = req.body || {};
   const patch = {};
   if (nombre != null) patch.nombre = String(nombre).trim();
   if (activo != null) patch.activo = !!activo;
+  if (sector != null) {
+    if (!sectorValido(sector)) {
+      return res.status(400).json({ detail: "Sector inválido" });
+    }
+    patch.sector = normalizarSector(sector);
+  }
   if (password && String(password).length >= 4) {
     patch.password_hash = bcrypt.hashSync(String(password), 10);
   }
