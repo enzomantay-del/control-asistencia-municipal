@@ -11,11 +11,11 @@
     <div class="wrap" style="max-width: 480px; text-align: center">
       <header class="muni-header" style="text-align: center">
         <img
-          id="logo-muni"
-          src=""
+          src="https://raw.githubusercontent.com/enzomantay-del/control-asistencia-municipal/main/web/shared/logo-municipalidad.png?v=4"
           alt="Municipalidad de Jardín América"
           style="margin: 0 auto"
           decoding="async"
+          onerror="this.onerror=null;this.src='/shared/logo-municipalidad.png?v=4'"
         />
       </header>
       <h1>Asistencia municipal</h1>
@@ -37,9 +37,6 @@
     </div>
     <script type="module">
       import { api } from "/shared/api.js";
-      import { mountMuniLogo } from "/shared/logo.js";
-
-      mountMuniLogo(document.getElementById("logo-muni"));
 
       const info = await api("/api/public/info");
       const url = info.empleado_url;

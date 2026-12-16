@@ -16,7 +16,12 @@
   <body>
     <div class="wrap">
       <header class="muni-header">
-        <img id="logo-muni" src="" alt="Municipalidad de Jardín América" decoding="async" />
+        <img
+          src="https://raw.githubusercontent.com/enzomantay-del/control-asistencia-municipal/main/web/shared/logo-municipalidad.png?v=4"
+          alt="Municipalidad de Jardín América"
+          decoding="async"
+          onerror="this.onerror=null;this.src='/shared/logo-municipalidad.png?v=4'"
+        />
       </header>
       <h1>Asistencia municipal</h1>
       <p class="sub">
@@ -65,9 +70,6 @@
         getToken,
         setToken,
       } from "/shared/api.js";
-      import { mountMuniLogo } from "/shared/logo.js";
-
-      mountMuniLogo(document.getElementById("logo-muni"));
 
       const msg = document.getElementById("msg");
       const loginView = document.getElementById("login-view");
