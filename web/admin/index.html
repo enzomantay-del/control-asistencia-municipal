@@ -253,6 +253,7 @@
         mountLugarPick,
         pickSelected,
       } from "/shared/pickList.js?v=1";
+      import { fmtDateTime } from "/shared/datetime.js?v=1";
 
       const msg = document.getElementById("msg");
       let shareInfo = null;
@@ -282,10 +283,7 @@
         msg.style.display = "block";
       }
 
-      function fmt(iso) {
-        if (!iso) return "—";
-        return new Date(iso).toLocaleString("es-AR");
-      }
+      const fmt = fmtDateTime;
 
       function badge(est) {
         const map = { ok: ["ok", "Completo"], en_turno: ["warn", "En turno"], ausente: ["bad", "Sin entrada"] };

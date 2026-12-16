@@ -63,6 +63,7 @@
         clearToken,
         deviceId,
       } from "/shared/api.js";
+      import { fmtDateTime } from "/shared/datetime.js?v=1";
 
       const msg = document.getElementById("msg");
       const appView = document.getElementById("app-view");
@@ -143,7 +144,7 @@
               dispositivo_id: deviceId(),
             }),
           });
-          const hora = new Date(data.hora).toLocaleString("es-AR");
+          const hora = fmtDateTime(data.hora);
           const donde = data.lugar ? ` en ${data.lugar}` : "";
           showMsg(`${data.tipo === "entrada" ? "Entrada" : "Salida"}${donde} — ${hora}`, "ok");
           await loadEstado();

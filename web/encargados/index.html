@@ -72,8 +72,7 @@
     </div>
     <script type="module">
       import { api, authHeaders, clearToken } from "/shared/api.js";
-
-      const fmt = (iso) => (iso ? new Date(iso).toLocaleString("es-AR") : "—");
+      import { fmtDateTime as fmt } from "/shared/datetime.js?v=1";
       const badge = (est) => {
         const m = { ok: ["ok", "Completo"], en_turno: ["warn", "En turno"], ausente: ["bad", "Sin entrada"] };
         const [c, l] = m[est] || ["bad", est];
