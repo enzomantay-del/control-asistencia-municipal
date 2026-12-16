@@ -331,6 +331,14 @@ app.get("/api/admin/intentos", authAdmin, (_req, res) => {
   );
 });
 
+app.get("/shared/logo-municipalidad.svg", (_req, res) => {
+  res.redirect(302, "/shared/logo-municipalidad.png?v=4");
+});
+
+app.get("/shared/logo-municipalidad.png", (_req, res) => {
+  res.sendFile(join(WEB, "shared", "logo-municipalidad.png"));
+});
+
 app.use("/shared", express.static(join(WEB, "shared")));
 app.use("/empleado", express.static(join(WEB, "empleado"), { index: "index.html" }));
 app.use("/admin", express.static(join(WEB, "admin"), { index: "index.html" }));

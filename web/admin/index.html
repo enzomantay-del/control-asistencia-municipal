@@ -9,7 +9,7 @@
   <body>
     <div class="admin-wrap">
       <header class="muni-header">
-        <img src="/shared/logo-municipalidad.png?v=3" alt="Municipalidad de Jardín América" decoding="async" />
+        <img id="logo-muni" src="" alt="Municipalidad de Jardín América" decoding="async" />
       </header>
       <h1>Panel supervisor</h1>
       <p class="sub">Control de asistencia del personal en puestos remotos.</p>
@@ -141,6 +141,9 @@
     <script type="module">
       import { api, apiBase, authHeaders, clearToken, getToken, setToken } from "/shared/api.js";
       import { flashNear } from "/shared/toast.js";
+      import { mountMuniLogo } from "/shared/logo.js";
+
+      mountMuniLogo(document.getElementById("logo-muni"));
 
       const msg = document.getElementById("msg");
       let shareInfo = null;

@@ -4,5 +4,8 @@ backend/.env
 server/node_modules/
 server/data/
 server/.env
+cloudflared.exe
+_tunnel.log
+_tunnel_err.log
 __pycache__/
 *.pyc

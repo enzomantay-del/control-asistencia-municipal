@@ -11,7 +11,8 @@
     <div class="wrap" style="max-width: 480px; text-align: center">
       <header class="muni-header" style="text-align: center">
         <img
-          src="/shared/logo-municipalidad.png?v=3"
+          id="logo-muni"
+          src=""
           alt="Municipalidad de Jardín América"
           style="margin: 0 auto"
           decoding="async"
@@ -36,6 +37,9 @@
     </div>
     <script type="module">
       import { api } from "/shared/api.js";
+      import { mountMuniLogo } from "/shared/logo.js";
+
+      mountMuniLogo(document.getElementById("logo-muni"));
 
       const info = await api("/api/public/info");
       const url = info.empleado_url;
