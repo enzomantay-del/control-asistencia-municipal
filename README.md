@@ -7,8 +7,7 @@ Sistema **aparte de Llegué** para que el personal marque **entrada y salida** e
 ## Cómo funciona (resumen)
 
 1. Usted (supervisor) da de alta **lugares** (coordenadas + radio en metros) y **empleados** (legajo + PIN).
-2. En cada puesto hay un **cartel con código del día** o **QR** (lo genera el panel admin; cambia cada día).
-3. El empleado abre la web en el celular, inicia sesión con su PIN, valida el código/QR del puesto y marca **entrada** o **salida** solo si el **GPS** lo ubica dentro del perímetro.
+2. El empleado abre la web en el celular, inicia sesión con su PIN y marca **entrada** o **salida** solo si el **GPS** lo ubica dentro del perímetro del puesto (**no hace falta cartel ni encargado presente**).
 4. Usted ve desde su oficina quién entró, quién falta, quién no marcó salida, e intentos fraudulentos (fuera de zona, QR mal, etc.).
 
 Documento de diseño completo: [docs/DISENO.md](docs/DISENO.md)
@@ -38,12 +37,9 @@ Luego abra en el navegador:
 
 > En el celular, el GPS y la cámara **exigen HTTPS** salvo en `localhost`. Para uso real suba el sistema a un servidor con certificado SSL.
 
-## Cartel en el puesto
+## Ubicación del puesto
 
-En el panel → **Lugares** verá el **código del día** y el texto del QR (`L1:042381`). Opciones:
-
-- Imprimir un QR con ese texto (renová el cartel cada día, o muestre el código en una tablet).
-- El empleado puede escanear o tipear el código de 6 dígitos.
+En el panel → **Lugares** define coordenadas y **radio en metros**. El celular debe estar dentro de ese radio para marcar. Ajustá el radio si el GPS es impreciso (ej. 100–150 m).
 
 ## Compartir con los trabajadores
 

@@ -118,33 +118,25 @@ app.get("/api/empleado/estado", authEmpleado, (req, res) => {
   const hoy = new Date().toISOString().slice(0, 10);
   let siguiente = "entrada";
   if (ultima?.tipo === "entrada" && ultima.registrado_en.slice(0, 10) === hoy) siguiente = "salida";
-  const lc = lugarConCodigo(lugar);
   res.json({
     ultima_marcacion: ultima?.tipo || null,
     ultima_hora: ultima?.registrado_en || null,
     siguiente,
     lugar: {
-      id: lc.id,
-      nombre: lc.nombre,
-      lat: lc.lat,
-      lng: lc.lng,
-      radio_metros: lc.radio_metros,
-      codigo_dia: lc.codigo_dia,
-      qr_texto: lc.qr_texto,
+      id: lugar.id,
+      nombre: lugar.nombre,
+      lat: lugar.lat,
+      lng: lugar.lng,
+      radio_metros: lugar.radio_metros,
     },
   });
 });
 
 app.post("/api/empleado/marcar", authEmpleado, (req, res) => {
   const emp = req.empleado;
-  const { tipo, lat, lng, precision_metros: precision, qr_token: qrToken } = req.body || {};
+  const { tipo, lat, lng, precision_metros: precision } = req.body || {};
   const lugar = store.findLugar(emp.lugar_id);
   if (!lugar || !lugar.activo) return res.status(400).json({ detail: "Lugar no configurado" });
-
-  if (!qrPayloadValido(lugar.id, lugar.qr_secreto, qrToken)) {
-    registrarFallo(emp.legajo, "qr_invalido", String(qrToken || "").slice(0, 20));
-    return res.status(400).json({ detail: "Código o QR del puesto incorrecto (pedí el del día)" });
-  }
 
   const geo = dentroDeGeocerca(lat, lng, lugar.lat, lugar.lng, lugar.radio_metros, precision);
   if (!geo.ok) {

@@ -1,11 +1,12 @@
 self.addEventListener("install", (e) => {
   e.waitUntil(
-    caches.open("asist-v3").then((c) =>
+    caches.open("asist-v5").then((c) =>
       c.addAll([
         "/empleado/",
         "/shared/styles.css",
         "/shared/api.js",
-        "/shared/logo-municipalidad.png",
+        "/shared/toast.js",
+        "/shared/logo-municipalidad.svg?v=2",
         "/empleado/icon.svg",
         "/empleado/manifest.webmanifest",
       ])

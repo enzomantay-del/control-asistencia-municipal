@@ -47,18 +47,11 @@
         </div>
 
         <div class="card">
-          <h2 style="font-size: 1rem; margin: 0 0 0.5rem">Código del puesto</h2>
+          <h2 style="font-size: 1rem; margin: 0 0 0.5rem">En tu puesto de trabajo</h2>
           <p class="sub" style="margin-bottom: 0.75rem">
-            Escaneá el QR en el guardia o escribí el código de 6 dígitos que muestra el cartel del día.
+            Tené el <strong>GPS activado</strong> y permisos de ubicación para este sitio. Marcá cuando estés en
+            <span id="lugar-nombre-inline">tu lugar asignado</span> (no hace falta código ni cartel).
           </p>
-          <video id="video" playsinline muted style="display: none"></video>
-          <button type="button" id="btn-scan" class="secondary">Escanear QR</button>
-          <label for="codigo-manual">O ingresar código</label>
-          <input id="codigo-manual" inputmode="numeric" maxlength="16" placeholder="Ej. L1:042381 o 042381" />
-          <div id="qr-ok" class="msg ok" style="display: none">Código del puesto verificado en este celular.</div>
-        </div>
-
-        <div class="card">
           <p id="gps-status" class="sub">Obteniendo ubicación…</p>
           <button type="button" id="btn-marcar" disabled>Marcar</button>
           <button type="button" id="btn-logout" class="secondary" style="margin-top: 0.5rem">Cerrar sesión</button>
@@ -81,9 +74,7 @@
       const appView = document.getElementById("app-view");
 
       let estado = null;
-      let qrToken = sessionStorage.getItem("qr_token") || "";
       let pos = null;
-      let scanStream = null;
 
       function showMsg(text, kind = "ok") {
         msg.textContent = text;
@@ -97,29 +88,30 @@
 
       async function loadEstado() {
         estado = await api("/api/empleado/estado", { headers: authHeaders("emp") });
-        document.getElementById("emp-nombre").textContent = estado.lugar ? document.title : "";
         const loginData = JSON.parse(sessionStorage.getItem("emp_profile") || "{}");
         document.getElementById("emp-nombre").textContent = loginData.nombre || "";
-        document.getElementById("emp-lugar").textContent = loginData.lugar || estado.lugar?.nombre || "";
+        const lugarNom = loginData.lugar || estado.lugar?.nombre || "";
+        document.getElementById("emp-lugar").textContent = lugarNom;
+        document.getElementById("lugar-nombre-inline").textContent = lugarNom || "tu lugar asignado";
         const sig = estado.siguiente === "entrada" ? "Entrada" : "Salida";
         document.getElementById("estado-turno").textContent = `Próxima acción: ${sig}`;
         document.getElementById("btn-marcar").textContent = `Marcar ${sig.toLowerCase()}`;
-        if (qrToken) {
-          document.getElementById("qr-ok").style.display = "block";
-        }
         updateMarcar();
       }
 
       function updateMarcar() {
         const btn = document.getElementById("btn-marcar");
         const gpsOk = pos && pos.coords;
-        btn.disabled = !(qrToken && gpsOk && estado);
+        btn.disabled = !(gpsOk && estado);
       }
 
       function onPosition(p) {
         pos = p;
         const acc = p.coords.accuracy?.toFixed(0) ?? "?";
-        document.getElementById("gps-status").textContent = `Ubicación: ±${acc} m`;
+        const radio = estado?.lugar?.radio_metros;
+        let texto = `Ubicación lista (precisión ±${acc} m).`;
+        if (radio) texto += ` Tenés que estar a menos de ${radio} m del puesto.`;
+        document.getElementById("gps-status").textContent = texto;
         updateMarcar();
       }
 
@@ -163,66 +155,6 @@
         }
       };
 
-      document.getElementById("codigo-manual").addEventListener("input", (ev) => {
-        const v = ev.target.value.trim();
-        if (v.length >= 6) {
-          qrToken = v;
-          sessionStorage.setItem("qr_token", qrToken);
-          document.getElementById("qr-ok").style.display = "block";
-          updateMarcar();
-        }
-      });
-
-      async function stopScan() {
-        if (scanStream) {
-          scanStream.getTracks().forEach((t) => t.stop());
-          scanStream = null;
-        }
-        document.getElementById("video").style.display = "none";
-      }
-
-      document.getElementById("btn-scan").onclick = async () => {
-        hideMsg();
-        const video = document.getElementById("video");
-        if (scanStream) {
-          await stopScan();
-          return;
-        }
-        if (!("BarcodeDetector" in window)) {
-          showMsg("Tu navegador no lee QR automático. Usá el código manual.", "warn");
-          return;
-        }
-        try {
-          scanStream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: "environment" },
-          });
-          video.srcObject = scanStream;
-          video.style.display = "block";
-          await video.play();
-          const detector = new BarcodeDetector({ formats: ["qr_code"] });
-          const tick = async () => {
-            if (!scanStream) return;
-            try {
-              const codes = await detector.detect(video);
-              if (codes.length) {
-                qrToken = codes[0].rawValue.trim();
-                sessionStorage.setItem("qr_token", qrToken);
-                document.getElementById("codigo-manual").value = qrToken;
-                document.getElementById("qr-ok").style.display = "block";
-                await stopScan();
-                updateMarcar();
-                showMsg("QR leído correctamente.", "ok");
-                return;
-              }
-            } catch (_) {}
-            requestAnimationFrame(tick);
-          };
-          tick();
-        } catch (e) {
-          showMsg("No se pudo abrir la cámara. Ingresá el código a mano.", "warn");
-        }
-      };
-
       document.getElementById("btn-marcar").onclick = async () => {
         hideMsg();
         if (!pos?.coords) return;
@@ -235,15 +167,10 @@
               lat: pos.coords.latitude,
               lng: pos.coords.longitude,
               precision_metros: pos.coords.accuracy,
-              qr_token: qrToken,
             }),
           });
           const hora = new Date(data.hora).toLocaleString("es-AR");
           showMsg(`${data.tipo === "entrada" ? "Entrada" : "Salida"} registrada — ${hora}`, "ok");
-          qrToken = "";
-          sessionStorage.removeItem("qr_token");
-          document.getElementById("codigo-manual").value = "";
-          document.getElementById("qr-ok").style.display = "none";
           await loadEstado();
         } catch (e) {
           showMsg(e.message, "err");
@@ -259,7 +186,6 @@
       if (getToken("emp")) {
         loginView.style.display = "none";
         appView.style.display = "block";
-        qrToken = sessionStorage.getItem("qr_token") || "";
         loadEstado().then(watchGps).catch(() => {
           clearToken("emp");
           location.reload();
