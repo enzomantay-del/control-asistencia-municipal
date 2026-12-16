@@ -54,8 +54,6 @@
             <button type="button" id="btn-copy-workers">Copiar para WhatsApp</button>
             <button type="button" id="btn-share-workers" class="secondary">Compartir</button>
           </div>
-          <p class="sub" style="margin-bottom: 0.35rem">QR para cartel o reunión:</p>
-          <img id="share-qr" alt="QR marcación" width="200" height="200" style="border-radius: 8px" />
         </div>
 
         <div class="card">
@@ -276,8 +274,6 @@
       async function loadShareInfo() {
         shareInfo = await api("/api/public/info");
         document.getElementById("share-url").textContent = shareInfo.empleado_url;
-        document.getElementById("share-qr").src =
-          `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(shareInfo.empleado_url)}`;
       }
 
       function showMsg(t, k = "ok") {
