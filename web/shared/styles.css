@@ -23,20 +23,12 @@ body {
 
 .muni-header {
   margin-bottom: 1rem;
-  padding: 0.5rem 0;
 }
 
-.muni-header img,
-.muni-header svg {
+.muni-header img {
   display: block;
-  max-width: min(340px, 100%);
-  width: 100%;
+  max-width: 100%;
   height: auto;
-}
-
-.admin-wrap .muni-header img,
-.admin-wrap .muni-header svg {
-  max-width: min(400px, 100%);
 }
 
 .toast-slot {
