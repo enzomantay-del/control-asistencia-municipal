@@ -1,27 +1,40 @@
 # Subir a Render (internet + HTTPS)
 
-## Un solo clic (recomendado)
+## Qué pasó si “desaparecieron” los empleados
 
-1. Entrá a [Render → Blueprint con este repo](https://dashboard.render.com/blueprint/new?repo=https://github.com/enzomantay-del/control-asistencia-municipal).
-2. Iniciá sesión en Render si lo pide (GitHub).
-3. Aceptá el blueprint → **Apply**.
-4. Copiá la **`ADMIN_PASSWORD`** que genera Render (Environment) y guardala.
+En el **plan free**, cada **redeploy** o reinicio borraba el archivo de datos del disco del servidor. No era un error del panel: el servidor volvía vacío.
 
-## URLs (nombre por defecto del servicio)
+**Solución:** base **PostgreSQL** en Render (persistente). Este repo ya trae `render.yaml` con una base `asistencia-db` y la variable `DATABASE_URL`.
+
+## Si ya tenés el servicio creado (sin base)
+
+1. Render → **Dashboard** → **New +** → **PostgreSQL** → nombre `asistencia-db` → plan **Free** → Create.
+2. Copiá la **Internal Database URL** (o External si aplica).
+3. Entrá a tu **Web Service** `asistencia-municipal` → **Environment** → agregá:
+   - `DATABASE_URL` = la URL de la base (pegá completa).
+4. **Manual Deploy** → último commit de GitHub.
+5. Abrí `https://asistencia-municipal.onrender.com/health` y verificá que diga `"kind":"postgres"`.
+
+Volvé a cargar empleados y lugares (los anteriores en disco efímero no se pueden recuperar salvo que tengas un **respaldo JSON** del panel).
+
+## Respaldo manual (recomendado)
+
+En el panel supervisor: **Respaldo completo** (descarga JSON). Guardalo en la PC. Si hace falta: **Restaurar desde archivo**.
+
+## URLs
 
 | Uso | URL |
 | --- | --- |
-| Salud | https://asistencia-municipal.onrender.com/health |
+| Salud / persistencia | https://asistencia-municipal.onrender.com/health |
+| Sistema (inicio) | https://asistencia-municipal.onrender.com/ |
 | Supervisor | https://asistencia-municipal.onrender.com/admin/ |
-| **Link para todos los trabajadores** | https://asistencia-municipal.onrender.com/empleado/ |
-| Portada para compartir | https://asistencia-municipal.onrender.com/ |
 
-En Render → **Environment** verificá `PUBLIC_URL=https://asistencia-municipal.onrender.com` (sin barra final).
+En **Environment**: `PUBLIC_URL=https://asistencia-municipal.onrender.com` (sin barra final).
 
 ## Repo
 
-Código: https://github.com/enzomantay-del/control-asistencia-municipal
+https://github.com/enzomantay-del/control-asistencia-municipal
 
 ## Plan free
 
-Si el servicio “duerme”, la primera visita puede tardar ~1 minuto. Los datos viven en un archivo en el servidor; en el plan free pueden perderse al redeploy — para producción pedí disco persistente o Postgres más adelante.
+La primera visita tras dormir puede tardar ~1 minuto. Con **PostgreSQL** los datos quedan guardados entre deploys.

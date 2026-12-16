@@ -31,7 +31,19 @@
         <div class="row" style="margin-bottom: 1rem">
           <button type="button" id="btn-refresh">Actualizar</button>
           <button type="button" id="btn-export" class="secondary">Exportar CSV (31 días)</button>
+          <button type="button" id="btn-backup" class="secondary">Respaldo completo</button>
           <button type="button" id="btn-logout" class="secondary">Salir</button>
+        </div>
+        <p id="persist-info" class="sub" style="margin-top: 0"></p>
+
+        <div class="card">
+          <h2 style="font-size: 1.05rem; margin-top: 0">Respaldo de datos</h2>
+          <p class="sub">
+            Descargá un archivo con lugares, personal, encargados y marcaciones. Si alguna vez se pierden datos, subí ese
+            archivo para restaurar.
+          </p>
+          <input type="file" id="restore-file" accept="application/json,.json" style="margin-bottom: 0.5rem" />
+          <button type="button" id="btn-restore" class="secondary">Restaurar desde archivo</button>
         </div>
 
         <div class="card" id="share-card">
@@ -246,6 +258,20 @@
 
       const msg = document.getElementById("msg");
       let shareInfo = null;
+
+      async function loadPersistInfo() {
+        try {
+          const h = await fetch(`${apiBase()}/health`);
+          const d = await h.json();
+          const k = d.persistence?.kind || "archivo";
+          const n = d.empleados ?? "?";
+          const l = d.lugares ?? "?";
+          document.getElementById("persist-info").textContent =
+            k === "postgres"
+              ? `Datos guardados en base permanente (PostgreSQL). Personal: ${n}, lugares: ${l}.`
+              : `Datos en archivo del servidor (${k}). Personal: ${n}, lugares: ${l}. En Render conviene PostgreSQL (ver docs).`;
+        } catch (_) {}
+      }
 
       async function loadShareInfo() {
         shareInfo = await api("/api/public/info");
@@ -583,6 +609,43 @@
         location.href = "/";
       };
 
+      document.getElementById("btn-backup").onclick = () => {
+        fetch(`${apiBase()}/api/admin/backup`, { headers: authHeaders("admin") })
+          .then((r) => r.blob())
+          .then((b) => {
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(b);
+            a.download = `sistema-asistencia-${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+          });
+      };
+
+      document.getElementById("btn-restore").onclick = async () => {
+        const file = document.getElementById("restore-file").files?.[0];
+        if (!file) {
+          alert("Elegí un archivo .json de respaldo.");
+          return;
+        }
+        if (!confirm("¿Reemplazar TODOS los datos actuales con el respaldo?")) return;
+        const text = await file.text();
+        let data;
+        try {
+          data = JSON.parse(text);
+        } catch {
+          alert("El archivo no es JSON válido.");
+          return;
+        }
+        await api("/api/admin/restore", {
+          method: "POST",
+          headers: authHeaders("admin"),
+          body: JSON.stringify(data),
+        });
+        alert("Respaldo restaurado.");
+        document.getElementById("restore-file").value = "";
+        await loadAll();
+        await loadPersistInfo();
+      };
+
       document.getElementById("btn-export").onclick = () => {
         fetch(`${apiBase()}/api/admin/export.csv`, { headers: authHeaders("admin") })
           .then((r) => r.blob())
@@ -765,6 +828,7 @@
         document.getElementById("edit-enc-card").style.display = "none";
       };
 
+      loadPersistInfo();
       loadShareInfo()
         .then(loadAll)
         .catch(() => {

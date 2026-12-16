@@ -1,4 +1,8 @@
 # Despliegue en https://render.com — conectar repo en Dashboard → Blueprint o New Web Service
+databases:
+  - name: asistencia-db
+    plan: free
+
 services:
   - type: web
     name: asistencia-municipal
@@ -10,6 +14,10 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: asistencia-db
+          property: connectionString
       - key: JWT_SECRET
         generateValue: true
       - key: ADMIN_USER

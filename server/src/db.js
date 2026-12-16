@@ -1,1 +1,8 @@
-export { store, registrarFallo } from "./store.js";
+export {
+  store,
+  registrarFallo,
+  initStore,
+  snapshotState,
+  replaceState,
+  persistenceInfo,
+} from "./store.js";

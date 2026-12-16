@@ -7,7 +7,14 @@ import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 
 import { config } from "./config.js";
-import { store, registrarFallo } from "./db.js";
+import {
+  store,
+  registrarFallo,
+  initStore,
+  snapshotState,
+  replaceState,
+  persistenceInfo,
+} from "./db.js";
 import { lugarIdsDeEmpleado, nombresLugaresEmpleado, resolverLugarPorGps } from "./empleadoLugares.js";
 import { SECTORES, normalizarSector, sectorValido } from "./sectors.js";
 
@@ -119,7 +126,14 @@ function lugarPublico(l) {
 }
 
 app.get("/health", (_req, res) => {
-  res.json({ ok: true, service: "asistencia-municipal", runtime: "node" });
+  res.json({
+    ok: true,
+    service: "asistencia-municipal",
+    runtime: "node",
+    persistence: persistenceInfo(),
+    empleados: store.empleados.length,
+    lugares: store.lugares.length,
+  });
 });
 
 app.post("/api/empleado/login", (req, res) => {
@@ -531,6 +545,38 @@ app.get("/api/admin/export.csv", authAdmin, (_req, res) => {
   res.send(lines.join("\n"));
 });
 
+app.get("/api/admin/backup", authAdmin, (_req, res) => {
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="sistema-asistencia-backup.json"');
+  res.send(
+    JSON.stringify(
+      {
+        exportado_en: new Date().toISOString(),
+        ...snapshotState(),
+      },
+      null,
+      2
+    )
+  );
+});
+
+app.post("/api/admin/restore", authAdmin, (req, res) => {
+  const body = req.body;
+  if (!body || !Array.isArray(body.empleados) || !Array.isArray(body.lugares)) {
+    return res.status(400).json({ detail: "JSON de respaldo inválido" });
+  }
+  try {
+    replaceState(body);
+    res.json({
+      ok: true,
+      empleados: store.empleados.length,
+      lugares: store.lugares.length,
+    });
+  } catch (e) {
+    res.status(400).json({ detail: e.message || "No se pudo restaurar" });
+  }
+});
+
 app.get("/api/admin/intentos", authAdmin, (_req, res) => {
   res.json(
     store.intentos_fallidos.slice(0, 100).map((r) => ({
@@ -555,6 +601,10 @@ app.use("/empleado", express.static(join(WEB, "empleado"), { index: "index.html"
 app.use("/encargados", express.static(join(WEB, "encargados"), { index: "index.html" }));
 app.use("/admin", express.static(join(WEB, "admin"), { index: "index.html" }));
 app.get("/", (_req, res) => res.sendFile(join(WEB, "index.html")));
+
+await initStore();
+const pinfo = persistenceInfo();
+console.log(`[store] Persistencia: ${pinfo.kind}`);
 
 app.listen(config.port, config.host, () => {
   console.log(`Sistema:     http://127.0.0.1:${config.port}/`);

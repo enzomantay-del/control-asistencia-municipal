@@ -1,10 +1,11 @@
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from "fs";
 import { dirname, join } from "path";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { fileURLToPath } from "url";
 import { config } from "./config.js";
 import { lugarIdsDeEmpleado } from "./empleadoLugares.js";
+import { createPostgresPersistence } from "./persistence.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataFile = config.dbPath.endsWith(".json")
@@ -23,13 +24,22 @@ const empty = () => ({
 });
 
 let state = empty();
+/** @type {ReturnType<createPostgresPersistence> | null} */
+let pg = null;
+let persistenceKind = "file";
+let saveChain = Promise.resolve();
 
-function save() {
-  writeFileSync(dataFile, JSON.stringify(state, null, 2), "utf8");
+export function persistenceInfo() {
+  return { kind: persistenceKind, dataFile, postgres: !!pg };
+}
+
+function emptyState(s) {
+  return !s.empleados?.length && !s.lugares?.length && !s.encargados?.length && !s.marcaciones?.length;
 }
 
 function migrate() {
   let dirty = false;
+  if (!state.seq) state.seq = empty().seq;
   if (!state.seq.encargados) {
     state.seq.encargados = 1;
     dirty = true;
@@ -38,6 +48,8 @@ function migrate() {
     state.encargados = [];
     dirty = true;
   }
+  if (!Array.isArray(state.empleados)) state.empleados = [];
+  if (!Array.isArray(state.lugares)) state.lugares = [];
   for (const e of state.empleados) {
     if (!Array.isArray(e.lugar_ids)) {
       e.lugar_ids = e.lugar_id != null ? [e.lugar_id] : [];
@@ -54,28 +66,47 @@ function migrate() {
       dirty = true;
     }
   }
-  if (dirty) save();
+  if (dirty) saveSync();
 }
 
-function load() {
-  if (!existsSync(dataFile)) return seedDemo();
+function writeFileAtomic(targetPath, text) {
+  const tmp = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+  writeFileSync(tmp, text, "utf8");
+  renameSync(tmp, targetPath);
+}
+
+function loadFromFile() {
+  if (!existsSync(dataFile)) return null;
   try {
-    state = { ...empty(), ...JSON.parse(readFileSync(dataFile, "utf8")) };
-    migrate();
-  } catch {
-    state = empty();
-    seedDemo();
+    return { ...empty(), ...JSON.parse(readFileSync(dataFile, "utf8")) };
+  } catch (err) {
+    console.error("[store] Archivo JSON corrupto:", err.message);
+    try {
+      renameSync(dataFile, `${dataFile}.corrupt.${Date.now()}`);
+    } catch (_) {}
+    return null;
   }
 }
 
-function nextId(table) {
-  if (!state.seq[table]) state.seq[table] = 1;
-  const id = state.seq[table]++;
-  return id;
+function saveToFile() {
+  try {
+    writeFileAtomic(dataFile, JSON.stringify(state, null, 2));
+  } catch (err) {
+    console.error("[store] No se pudo guardar en disco:", err.message);
+  }
+}
+
+function saveSync() {
+  saveToFile();
+  if (pg) {
+    saveChain = saveChain.then(() => pg.save(state)).catch((err) => {
+      console.error("[store] Error al guardar en Postgres:", err.message);
+    });
+  }
 }
 
 function seedDemo() {
-  if (state.lugares.length) return;
+  if (state.lugares.length || state.empleados.length) return;
   const lugarId = nextId("lugares");
   state.lugares.push({
     id: lugarId,
@@ -96,15 +127,81 @@ function seedDemo() {
     dispositivo_id: null,
     sector: "Turismo",
   });
-  save();
+  saveSync();
 }
 
-load();
+export async function initStore() {
+  const dbUrl = process.env.DATABASE_URL?.trim();
+  if (dbUrl) {
+    pg = createPostgresPersistence(dbUrl);
+    persistenceKind = "postgres";
+    try {
+      const fromPg = await pg.load();
+      if (fromPg && !emptyState(fromPg)) {
+        state = { ...empty(), ...fromPg };
+        migrate();
+        saveToFile();
+        console.log("[store] Datos cargados desde Postgres.");
+        return;
+      }
+      const fromFile = loadFromFile();
+      if (fromFile && !emptyState(fromFile)) {
+        state = fromFile;
+        migrate();
+        await pg.save(state);
+        console.log("[store] Datos importados del archivo local a Postgres.");
+        return;
+      }
+      if (fromPg) {
+        state = { ...empty(), ...fromPg };
+        migrate();
+        return;
+      }
+      seedDemo();
+      await pg.save(state);
+      console.log("[store] Base nueva en Postgres (demo).");
+      return;
+    } catch (err) {
+      console.error("[store] Postgres no disponible, usando archivo local:", err.message);
+      pg = null;
+      persistenceKind = "file-fallback";
+    }
+  }
+
+  const fromFile = loadFromFile();
+  if (fromFile) {
+    state = fromFile;
+    migrate();
+    console.log("[store] Datos cargados desde archivo.");
+    return;
+  }
+  seedDemo();
+  console.log("[store] Base nueva en archivo (demo).");
+}
+
+export function snapshotState() {
+  return JSON.parse(JSON.stringify(state));
+}
+
+export function replaceState(raw) {
+  if (!raw || typeof raw !== "object") throw new Error("Backup inválido");
+  state = { ...empty(), ...raw };
+  migrate();
+  saveSync();
+}
+
+function nextId(table) {
+  if (!state.seq[table]) state.seq[table] = 1;
+  const id = state.seq[table]++;
+  return id;
+}
 
 export const store = {
   dataFile,
-  reload: load,
-  _save: save,
+  reload: async () => {
+    await initStore();
+  },
+  _save: saveSync,
   get lugares() {
     return state.lugares;
   },
@@ -150,7 +247,7 @@ export const store = {
   addMarcacion(row) {
     const id = nextId("marcaciones");
     state.marcaciones.push({ id, ...row });
-    save();
+    saveSync();
     return id;
   },
   addLugar(row) {
@@ -161,34 +258,34 @@ export const store = {
       qr_secreto: crypto.randomBytes(16).toString("hex"),
       ...row,
     });
-    save();
+    saveSync();
     return id;
   },
   updateLugar(id, patch) {
     const i = state.lugares.findIndex((l) => l.id === id);
     if (i < 0) return false;
     state.lugares[i] = { ...state.lugares[i], ...patch };
-    save();
+    saveSync();
     return true;
   },
   deleteLugar(id) {
     const usado = state.empleados.some((e) => lugarIdsDeEmpleado(e).includes(id));
     if (usado) return { ok: false, reason: "Hay personal asignado a este lugar" };
     state.lugares = state.lugares.filter((l) => l.id !== id);
-    save();
+    saveSync();
     return { ok: true };
   },
   addEmpleado(row) {
     const id = nextId("empleados");
     state.empleados.push({ id, activo: true, dispositivo_id: null, ...row });
-    save();
+    saveSync();
     return id;
   },
   updateEmpleado(id, patch) {
     const i = state.empleados.findIndex((e) => e.id === id);
     if (i >= 0) {
       state.empleados[i] = { ...state.empleados[i], ...patch };
-      save();
+      saveSync();
     }
   },
   deleteEmpleado(id) {
@@ -196,24 +293,24 @@ export const store = {
     for (const enc of state.encargados) {
       enc.empleado_ids = (enc.empleado_ids || []).filter((x) => x !== id);
     }
-    save();
+    saveSync();
   },
   addEncargado(row) {
     const id = nextId("encargados");
     state.encargados.push({ id, activo: true, empleado_ids: [], ...row });
-    save();
+    saveSync();
     return id;
   },
   updateEncargado(id, patch) {
     const i = state.encargados.findIndex((e) => e.id === id);
     if (i >= 0) {
       state.encargados[i] = { ...state.encargados[i], ...patch };
-      save();
+      saveSync();
     }
   },
   deleteEncargado(id) {
     state.encargados = state.encargados.filter((e) => e.id !== id);
-    save();
+    saveSync();
   },
   addFallo(row) {
     state.intentos_fallidos.unshift({
@@ -222,7 +319,7 @@ export const store = {
       ...row,
     });
     if (state.intentos_fallidos.length > 200) state.intentos_fallidos.length = 200;
-    save();
+    saveSync();
   },
 };
 
