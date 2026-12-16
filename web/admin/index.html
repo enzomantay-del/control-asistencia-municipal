@@ -183,6 +183,7 @@
                 <th>Sector</th>
                 <th>Personal</th>
                 <th>Estado</th>
+                <th>Celular</th>
                 <th>Acciones</th>
               </tr>
             </thead>
@@ -437,11 +438,15 @@
                   .map((id) => cacheEmpleados.find((e) => e.id === id)?.nombre)
                   .filter(Boolean)
                   .join(", ");
+                const celEnc = enc.dispositivo_id
+                  ? `<span class="badge ok">Vinculado</span>`
+                  : `<span class="badge warn">Sin vincular</span>`;
                 return `<tr>
               <td>${enc.usuario}</td><td>${enc.nombre}</td>
               <td>${enc.sector || "—"}</td>
               <td>${nombres || "—"}</td>
               <td>${badgeActivo(enc.activo !== false)}</td>
+              <td>${celEnc}<br/><button type="button" class="secondary liberar-cel-enc" data-id="${enc.id}" data-usuario="${enc.usuario}" style="margin-top:0.25rem;padding:0.35rem;font-size:0.7rem;width:auto">Liberar celular</button></td>
               <td>
                 <button type="button" class="secondary btn-edit-enc" data-id="${enc.id}" style="padding:0.35rem;font-size:0.7rem;width:auto">Editar</button>
                 <button type="button" class="secondary btn-toggle-enc" data-id="${enc.id}" data-activo="${enc.activo !== false}" style="padding:0.35rem;font-size:0.7rem;width:auto">${enc.activo === false ? "Alta" : "Baja"}</button>
@@ -449,7 +454,7 @@
               </td></tr>`;
               })
               .join("")
-          : `<tr><td colspan="6" class="sub">Sin encargados cargados.</td></tr>`;
+          : `<tr><td colspan="7" class="sub">Sin encargados cargados.</td></tr>`;
 
         document.getElementById("tbl-marc").innerHTML = marc
           .slice(0, 40)
@@ -772,9 +777,19 @@
 
       document.getElementById("tbl-encargados").addEventListener("click", async (ev) => {
         const h = authHeaders("admin");
+        const liberarEnc = ev.target.closest(".liberar-cel-enc");
         const edit = ev.target.closest(".btn-edit-enc");
         const tog = ev.target.closest(".btn-toggle-enc");
         const del = ev.target.closest(".btn-del-enc");
+        if (liberarEnc) {
+          const usuario = liberarEnc.dataset.usuario;
+          if (!confirm(`¿Liberar el celular del encargado ${usuario}?`)) return;
+          await api(`/api/admin/encargados/${liberarEnc.dataset.id}/liberar-celular`, {
+            method: "POST",
+            headers: h,
+          });
+          await loadAll();
+        }
         if (edit) {
           const enc = cacheEncargados.find((x) => x.id === Number(edit.dataset.id));
           if (!enc) return;

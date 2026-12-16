@@ -44,5 +44,9 @@ export function deviceId() {
 
 export function authHeaders(role) {
   const t = getToken(role);
-  return t ? { Authorization: `Bearer ${t}` } : {};
+  const h = t ? { Authorization: `Bearer ${t}` } : {};
+  if ((role === "emp" || role === "encargado") && typeof window !== "undefined") {
+    h["X-Dispositivo-Id"] = deviceId();
+  }
+  return h;
 }

@@ -72,6 +72,18 @@ function authAdmin(req, res, next) {
   }
 }
 
+function dispositivoIdHeader(req) {
+  return String(req.headers["x-dispositivo-id"] || "").trim() || null;
+}
+
+function celularOcupadoPorOtro(dispositivoId, { exceptEmpId = null, exceptEncId = null } = {}) {
+  const emp = store.findEmpleadoPorDispositivo(dispositivoId, exceptEmpId);
+  if (emp) return { rol: "empleado", etiqueta: `legajo ${emp.legajo}` };
+  const enc = store.findEncargadoPorDispositivo(dispositivoId, exceptEncId);
+  if (enc) return { rol: "encargado", etiqueta: `encargado/a ${enc.nombre}` };
+  return null;
+}
+
 function authEncargado(req, res, next) {
   const h = req.headers.authorization || "";
   const token = h.startsWith("Bearer ") ? h.slice(7) : null;
@@ -81,6 +93,21 @@ function authEncargado(req, res, next) {
     if (data.role !== "encargado") return res.status(403).json({ detail: "No autorizado" });
     const enc = store.findEncargado(Number(data.sub));
     if (!enc || !enc.activo) return res.status(401).json({ detail: "Encargado inactivo" });
+    const dispositivoId = dispositivoIdHeader(req);
+    if (enc.dispositivo_id) {
+      if (!dispositivoId) {
+        return res.status(403).json({
+          detail: "No se detectó el celular. Cerrá la pestaña, volvé a entrar desde el inicio.",
+        });
+      }
+      if (enc.dispositivo_id !== dispositivoId) {
+        registrarFallo(null, "encargado_celular_distinto", enc.usuario);
+        return res.status(403).json({
+          detail:
+            "Este celular no coincide con el registrado para esta cuenta de encargado. Pedí al supervisor «Liberar celular» si cambiaste de teléfono.",
+        });
+      }
+    }
     req.encargado = enc;
     next();
   } catch {
@@ -152,11 +179,15 @@ app.post("/api/empleado/login", (req, res) => {
     });
   }
 
-  const titularDelCelular = store.findEmpleadoPorDispositivo(dispositivoId, emp.id);
-  if (titularDelCelular) {
-    registrarFallo(emp.legajo, "celular_de_otro_empleado", titularDelCelular.legajo);
+  const ocupado = celularOcupadoPorOtro(dispositivoId, { exceptEmpId: emp.id });
+  if (ocupado) {
+    registrarFallo(emp.legajo, "celular_de_otro_usuario", ocupado.etiqueta);
+    const quien =
+      ocupado.rol === "empleado"
+        ? `el ${ocupado.etiqueta}`
+        : `la cuenta de ${ocupado.etiqueta}`;
     return res.status(403).json({
-      detail: `Este celular ya está registrado para el legajo ${titularDelCelular.legajo}. Cada persona debe marcar desde su propio teléfono.`,
+      detail: `Este celular ya está registrado para ${quien}. Un celular, una persona.`,
     });
   }
 
@@ -460,12 +491,51 @@ app.delete("/api/admin/encargados/:id", authAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
+app.post("/api/admin/encargados/:id/liberar-celular", authAdmin, (req, res) => {
+  const enc = store.findEncargado(Number(req.params.id));
+  if (!enc) return res.status(404).json({ detail: "Encargado no encontrado" });
+  store.updateEncargado(enc.id, { dispositivo_id: null });
+  res.json({ ok: true, usuario: enc.usuario });
+});
+
 app.post("/api/encargado/login", (req, res) => {
-  const { usuario, password } = req.body || {};
+  const { usuario, password, dispositivo_id: dispositivoId } = req.body || {};
   const enc = store.findEncargadoByUsuario(usuario);
   if (!enc || !enc.activo || !bcrypt.compareSync(String(password || ""), enc.password_hash)) {
+    registrarFallo(usuario, "encargado_login_incorrecto");
     return res.status(401).json({ detail: "Usuario o clave incorrectos" });
   }
+  if (!dispositivoId) {
+    return res.status(400).json({
+      detail: "No se detectó el celular. Cerrá la pestaña, volvé a abrir el link y permití el acceso.",
+    });
+  }
+
+  const ocupado = celularOcupadoPorOtro(dispositivoId, { exceptEncId: enc.id });
+  if (ocupado) {
+    registrarFallo(enc.usuario, "encargado_celular_de_otro", ocupado.etiqueta);
+    const quien =
+      ocupado.rol === "encargado"
+        ? `otra cuenta de encargado (${ocupado.etiqueta})`
+        : `el ${ocupado.etiqueta}`;
+    return res.status(403).json({
+      detail: `Este celular ya está registrado para ${quien}. Un celular, un encargado.`,
+    });
+  }
+
+  if (enc.dispositivo_id && enc.dispositivo_id !== dispositivoId) {
+    registrarFallo(enc.usuario, "encargado_celular_distinto", dispositivoId);
+    return res.status(403).json({
+      detail:
+        "Tu usuario de encargado está vinculado a otro celular. Pedí al supervisor que toque «Liberar celular» en tu ficha.",
+    });
+  }
+
+  if (!enc.dispositivo_id) {
+    store.updateEncargado(enc.id, { dispositivo_id: dispositivoId });
+    enc.dispositivo_id = dispositivoId;
+  }
+
   const token = jwt.sign(
     { sub: String(enc.id), role: "encargado", nombre: enc.nombre },
     config.jwtSecret,

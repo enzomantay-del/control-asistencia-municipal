@@ -65,6 +65,10 @@ function migrate() {
       enc.sector = "";
       dirty = true;
     }
+    if (enc.dispositivo_id === undefined) {
+      enc.dispositivo_id = null;
+      dirty = true;
+    }
   }
   if (dirty) saveSync();
 }
@@ -236,6 +240,12 @@ export const store = {
     const u = String(usuario || "").trim().toLowerCase();
     return state.encargados.find((e) => e.usuario === u);
   },
+  findEncargadoPorDispositivo(dispositivoId, exceptoId = null) {
+    if (!dispositivoId) return null;
+    return state.encargados.find(
+      (e) => e.activo && e.dispositivo_id === dispositivoId && e.id !== exceptoId
+    );
+  },
   findLugar(id) {
     return state.lugares.find((l) => l.id === id);
   },
@@ -297,7 +307,13 @@ export const store = {
   },
   addEncargado(row) {
     const id = nextId("encargados");
-    state.encargados.push({ id, activo: true, empleado_ids: [], ...row });
+    state.encargados.push({
+      id,
+      activo: true,
+      empleado_ids: [],
+      dispositivo_id: null,
+      ...row,
+    });
     saveSync();
     return id;
   },

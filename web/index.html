@@ -146,6 +146,7 @@
             body: JSON.stringify({
               usuario: document.getElementById("e-user").value,
               password: document.getElementById("e-pass").value,
+              dispositivo_id: deviceId(),
             }),
           });
           setToken("encargado", data.token);
