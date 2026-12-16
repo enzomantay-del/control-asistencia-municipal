@@ -51,8 +51,8 @@
         <div class="card">
           <h2 style="font-size: 1rem; margin: 0 0 0.5rem">En tu puesto de trabajo</h2>
           <p class="sub" style="margin-bottom: 0.75rem">
-            Tené el <strong>GPS activado</strong> y permisos de ubicación para este sitio. Marcá cuando estés en
-            <span id="lugar-nombre-inline">tu lugar asignado</span> (no hace falta código ni cartel).
+            Tené el <strong>GPS activado</strong>. El sistema detecta automáticamente en cuál de tus lugares asignados
+            estás: <span id="lugar-nombre-inline">—</span>
           </p>
           <p id="gps-status" class="sub">Obteniendo ubicación…</p>
           <button type="button" id="btn-marcar" disabled>Marcar</button>
@@ -92,9 +92,10 @@
         estado = await api("/api/empleado/estado", { headers: authHeaders("emp") });
         const loginData = JSON.parse(sessionStorage.getItem("emp_profile") || "{}");
         document.getElementById("emp-nombre").textContent = loginData.nombre || "";
-        const lugarNom = loginData.lugar || estado.lugar?.nombre || "";
-        document.getElementById("emp-lugar").textContent = lugarNom;
-        document.getElementById("lugar-nombre-inline").textContent = lugarNom || "tu lugar asignado";
+        const lugarNom =
+          estado.lugares_nombres?.join(" · ") || loginData.lugar || loginData.lugares?.join(" · ") || "";
+        document.getElementById("emp-lugar").textContent = lugarNom ? `Lugares: ${lugarNom}` : "";
+        document.getElementById("lugar-nombre-inline").textContent = lugarNom || "tus lugares asignados";
         const sig = estado.siguiente === "entrada" ? "Entrada" : "Salida";
         document.getElementById("estado-turno").textContent = `Próxima acción: ${sig}`;
         document.getElementById("btn-marcar").textContent = `Marcar ${sig.toLowerCase()}`;
@@ -173,7 +174,8 @@
             }),
           });
           const hora = new Date(data.hora).toLocaleString("es-AR");
-          showMsg(`${data.tipo === "entrada" ? "Entrada" : "Salida"} registrada — ${hora}`, "ok");
+          const donde = data.lugar ? ` en ${data.lugar}` : "";
+          showMsg(`${data.tipo === "entrada" ? "Entrada" : "Salida"}${donde} — ${hora}`, "ok");
           await loadEstado();
         } catch (e) {
           showMsg(e.message, "err");

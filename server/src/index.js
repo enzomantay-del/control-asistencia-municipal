@@ -8,8 +8,7 @@ import { fileURLToPath } from "url";
 
 import { config } from "./config.js";
 import { store, registrarFallo } from "./db.js";
-import { dentroDeGeocerca } from "./geo.js";
-import { codigoDiaLugar, qrPayloadValido } from "./qrLugar.js";
+import { lugarIdsDeEmpleado, nombresLugaresEmpleado, resolverLugarPorGps } from "./empleadoLugares.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WEB = join(__dirname, "..", "..", "web");
@@ -63,9 +62,57 @@ function authAdmin(req, res, next) {
   }
 }
 
-function lugarConCodigo(l) {
-  const codigo = codigoDiaLugar(l.id, l.qr_secreto);
-  return { ...l, codigo_dia: codigo, qr_texto: `L${l.id}:${codigo}` };
+function authEncargado(req, res, next) {
+  const h = req.headers.authorization || "";
+  const token = h.startsWith("Bearer ") ? h.slice(7) : null;
+  if (!token) return res.status(401).json({ detail: "Falta autenticación" });
+  try {
+    const data = jwt.verify(token, config.jwtSecret);
+    if (data.role !== "encargado") return res.status(403).json({ detail: "No autorizado" });
+    const enc = store.findEncargado(Number(data.sub));
+    if (!enc || !enc.activo) return res.status(401).json({ detail: "Encargado inactivo" });
+    req.encargado = enc;
+    next();
+  } catch {
+    return res.status(401).json({ detail: "Sesión inválida" });
+  }
+}
+
+function resumenHoyParaEmpleados(empleados) {
+  const inicioIso = new Date().toISOString().slice(0, 10);
+  return empleados.map((e) => {
+    const marc = store.marcaciones
+      .filter((m) => m.empleado_id === e.id && m.registrado_en.slice(0, 10) >= inicioIso)
+      .sort((a, b) => a.registrado_en.localeCompare(b.registrado_en));
+    const entrada = marc.find((m) => m.tipo === "entrada");
+    const salida = [...marc].reverse().find((m) => m.tipo === "salida");
+    const ultimaEntrada = entrada
+      ? store.findLugar(entrada.lugar_id)?.nombre || null
+      : null;
+    let estado = "ausente";
+    if (entrada && salida) estado = "ok";
+    else if (entrada) estado = "en_turno";
+    return {
+      legajo: e.legajo,
+      nombre: e.nombre,
+      activo: e.activo,
+      entrada: entrada?.registrado_en || null,
+      salida: salida?.registrado_en || null,
+      lugar_entrada: ultimaEntrada,
+      estado,
+    };
+  });
+}
+
+function lugarPublico(l) {
+  return {
+    id: l.id,
+    nombre: l.nombre,
+    lat: l.lat,
+    lng: l.lng,
+    radio_metros: l.radio_metros,
+    activo: l.activo,
+  };
 }
 
 app.get("/health", (_req, res) => {
@@ -108,7 +155,7 @@ app.post("/api/empleado/login", (req, res) => {
     store.updateEmpleado(emp.id, { dispositivo_id: dispositivoId });
     emp.dispositivo_id = dispositivoId;
   }
-  const lugar = store.findLugar(emp.lugar_id);
+  const lugares = nombresLugaresEmpleado(emp, store);
   const token = jwt.sign(
     { sub: String(emp.id), legajo: emp.legajo, role: "empleado" },
     config.jwtSecret,
@@ -116,7 +163,12 @@ app.post("/api/empleado/login", (req, res) => {
   );
   res.json({
     token,
-    empleado: { legajo: emp.legajo, nombre: emp.nombre, lugar: lugar?.nombre || "" },
+    empleado: {
+      legajo: emp.legajo,
+      nombre: emp.nombre,
+      lugar: lugares.join(" · ") || "",
+      lugares,
+    },
   });
 });
 
@@ -132,21 +184,19 @@ app.post("/api/admin/login", (req, res) => {
 app.get("/api/empleado/estado", authEmpleado, (req, res) => {
   const emp = req.empleado;
   const ultima = store.ultimaMarcacion(emp.id);
-  const lugar = store.findLugar(emp.lugar_id);
   const hoy = new Date().toISOString().slice(0, 10);
   let siguiente = "entrada";
   if (ultima?.tipo === "entrada" && ultima.registrado_en.slice(0, 10) === hoy) siguiente = "salida";
+  const lugares = lugarIdsDeEmpleado(emp)
+    .map((id) => store.findLugar(id))
+    .filter((l) => l && l.activo)
+    .map(lugarPublico);
   res.json({
     ultima_marcacion: ultima?.tipo || null,
     ultima_hora: ultima?.registrado_en || null,
     siguiente,
-    lugar: {
-      id: lugar.id,
-      nombre: lugar.nombre,
-      lat: lugar.lat,
-      lng: lugar.lng,
-      radio_metros: lugar.radio_metros,
-    },
+    lugares,
+    lugares_nombres: lugares.map((l) => l.nombre),
   });
 });
 
@@ -158,14 +208,12 @@ app.post("/api/empleado/marcar", authEmpleado, (req, res) => {
     registrarFallo(emp.legajo, "marcar_celular_distinto", dispositivoId);
     return res.status(403).json({ detail: "Este celular no coincide con el registrado para tu legajo." });
   }
-  const lugar = store.findLugar(emp.lugar_id);
-  if (!lugar || !lugar.activo) return res.status(400).json({ detail: "Lugar no configurado" });
-
-  const geo = dentroDeGeocerca(lat, lng, lugar.lat, lugar.lng, lugar.radio_metros, precision);
-  if (!geo.ok) {
-    registrarFallo(emp.legajo, "fuera_de_zona", geo.msg);
-    return res.status(400).json({ detail: geo.msg });
+  const resuelto = resolverLugarPorGps(emp, store, lat, lng, precision);
+  if (!resuelto.ok) {
+    registrarFallo(emp.legajo, "fuera_de_zona", resuelto.msg);
+    return res.status(400).json({ detail: resuelto.msg });
   }
+  const lugar = resuelto.lugar;
 
   const ultima = store.ultimaMarcacion(emp.id);
   const hoy = new Date().toISOString().slice(0, 10);
@@ -194,14 +242,20 @@ app.post("/api/empleado/marcar", authEmpleado, (req, res) => {
     lat,
     lng,
     precision_metros: precision ?? null,
-    distancia_metros: geo.dist,
+    distancia_metros: resuelto.dist,
   });
 
-  res.json({ ok: true, tipo, hora: ahora, distancia_metros: Math.round(geo.dist * 10) / 10 });
+  res.json({
+    ok: true,
+    tipo,
+    hora: ahora,
+    lugar: lugar.nombre,
+    distancia_metros: Math.round(resuelto.dist * 10) / 10,
+  });
 });
 
 app.get("/api/admin/lugares", authAdmin, (_req, res) => {
-  res.json(store.lugares.map(lugarConCodigo));
+  res.json(store.lugares.map(lugarPublico));
 });
 
 app.post("/api/admin/lugares", authAdmin, (req, res) => {
@@ -216,9 +270,32 @@ app.post("/api/admin/lugares", authAdmin, (req, res) => {
   res.json({ id });
 });
 
+app.patch("/api/admin/lugares/:id", authAdmin, (req, res) => {
+  const lugar = store.findLugar(Number(req.params.id));
+  if (!lugar) return res.status(404).json({ detail: "Lugar no encontrado" });
+  const { nombre, lat, lng, radio_metros: radio, activo } = req.body || {};
+  const patch = {};
+  if (nombre != null) patch.nombre = String(nombre).trim();
+  if (lat != null) patch.lat = Number(lat);
+  if (lng != null) patch.lng = Number(lng);
+  if (radio != null) patch.radio_metros = Number(radio) || 100;
+  if (activo != null) patch.activo = !!activo;
+  store.updateLugar(lugar.id, patch);
+  res.json({ ok: true });
+});
+
+app.delete("/api/admin/lugares/:id", authAdmin, (req, res) => {
+  const r = store.deleteLugar(Number(req.params.id));
+  if (!r.ok) return res.status(400).json({ detail: r.reason });
+  res.json({ ok: true });
+});
+
 app.get("/api/admin/empleados", authAdmin, (_req, res) => {
   res.json(
-    store.empleados.map(({ pin_hash, ...e }) => e)
+    store.empleados.map(({ pin_hash, ...e }) => ({
+      ...e,
+      lugar_ids: lugarIdsDeEmpleado(e),
+    }))
   );
 });
 
@@ -229,8 +306,14 @@ app.post("/api/admin/empleados/:id/liberar-celular", authAdmin, (req, res) => {
   res.json({ ok: true, legajo: emp.legajo });
 });
 
+function normalizarLugarIds(body) {
+  const ids = body.lugar_ids || (body.lugar_id != null ? [body.lugar_id] : []);
+  return [...new Set(ids.map(Number).filter((n) => n > 0))];
+}
+
 app.post("/api/admin/empleados", authAdmin, (req, res) => {
-  const { legajo, nombre, pin, lugar_id: lugarId } = req.body || {};
+  const { legajo, nombre, pin } = req.body || {};
+  const lugarIds = normalizarLugarIds(req.body || {});
   const leg = String(legajo || "")
     .trim()
     .toUpperCase();
@@ -240,44 +323,145 @@ app.post("/api/admin/empleados", authAdmin, (req, res) => {
   if (!pin || String(pin).length < 4) {
     return res.status(400).json({ detail: "El PIN debe tener al menos 4 caracteres" });
   }
-  const lugar = store.findLugar(Number(lugarId));
-  if (!lugar) {
-    return res.status(400).json({ detail: "Elegí un lugar válido (primero guardá el lugar)" });
+  if (!lugarIds.length || !lugarIds.every((id) => store.findLugar(id))) {
+    return res.status(400).json({ detail: "Elegí al menos un lugar válido" });
   }
   if (store.findEmpleadoByLegajo(leg)) {
-    return res.status(400).json({ detail: "Legajo ya existe — usá otro número o borrá el anterior" });
+    return res.status(400).json({ detail: "Legajo ya existe" });
   }
   const id = store.addEmpleado({
     legajo: leg,
-    nombre,
+    nombre: String(nombre).trim(),
     pin_hash: bcrypt.hashSync(String(pin), 10),
-    lugar_id: lugarId,
+    lugar_ids: lugarIds,
   });
   res.json({ id });
 });
 
-app.get("/api/admin/hoy", authAdmin, (_req, res) => {
-  const inicioIso = new Date().toISOString().slice(0, 10);
-  const filas = store.empleados
-    .filter((e) => e.activo)
-    .map((e) => {
-      const marc = store.marcaciones
-        .filter((m) => m.empleado_id === e.id && m.registrado_en.slice(0, 10) >= inicioIso)
-        .sort((a, b) => a.registrado_en.localeCompare(b.registrado_en));
-      const entrada = marc.find((m) => m.tipo === "entrada");
-      const salida = [...marc].reverse().find((m) => m.tipo === "salida");
-      let estado = "ausente";
-      if (entrada && salida) estado = "ok";
-      else if (entrada) estado = "en_turno";
+app.patch("/api/admin/empleados/:id", authAdmin, (req, res) => {
+  const emp = store.findEmpleado(Number(req.params.id));
+  if (!emp) return res.status(404).json({ detail: "Empleado no encontrado" });
+  const { nombre, pin, activo } = req.body || {};
+  const patch = {};
+  if (nombre != null) patch.nombre = String(nombre).trim();
+  if (activo != null) patch.activo = !!activo;
+  if (pin && String(pin).length >= 4) {
+    patch.pin_hash = bcrypt.hashSync(String(pin), 10);
+    patch.dispositivo_id = null;
+  }
+  const lugarIds = req.body?.lugar_ids != null ? normalizarLugarIds(req.body) : null;
+  if (lugarIds != null) {
+    if (!lugarIds.length || !lugarIds.every((id) => store.findLugar(id))) {
+      return res.status(400).json({ detail: "Lugares inválidos" });
+    }
+    patch.lugar_ids = lugarIds;
+  }
+  store.updateEmpleado(emp.id, patch);
+  res.json({ ok: true });
+});
+
+app.delete("/api/admin/empleados/:id", authAdmin, (req, res) => {
+  const emp = store.findEmpleado(Number(req.params.id));
+  if (!emp) return res.status(404).json({ detail: "No encontrado" });
+  store.deleteEmpleado(emp.id);
+  res.json({ ok: true });
+});
+
+app.get("/api/admin/encargados", authAdmin, (_req, res) => {
+  res.json(
+    store.encargados.map(({ password_hash, ...e }) => ({
+      ...e,
+      empleado_ids: e.empleado_ids || [],
+    }))
+  );
+});
+
+app.post("/api/admin/encargados", authAdmin, (req, res) => {
+  const { usuario, nombre, password, empleado_ids: empIds } = req.body || {};
+  const u = String(usuario || "")
+    .trim()
+    .toLowerCase();
+  if (!u || !String(nombre || "").trim() || !password || String(password).length < 4) {
+    return res.status(400).json({ detail: "Usuario, nombre y clave (4+) obligatorios" });
+  }
+  if (store.findEncargadoByUsuario(u)) {
+    return res.status(400).json({ detail: "Usuario ya existe" });
+  }
+  const ids = [...new Set((empIds || []).map(Number).filter((n) => n > 0))];
+  const id = store.addEncargado({
+    usuario: u,
+    nombre: String(nombre).trim(),
+    password_hash: bcrypt.hashSync(String(password), 10),
+    empleado_ids: ids,
+  });
+  res.json({ id });
+});
+
+app.patch("/api/admin/encargados/:id", authAdmin, (req, res) => {
+  const enc = store.findEncargado(Number(req.params.id));
+  if (!enc) return res.status(404).json({ detail: "No encontrado" });
+  const { nombre, password, activo, empleado_ids: empIds } = req.body || {};
+  const patch = {};
+  if (nombre != null) patch.nombre = String(nombre).trim();
+  if (activo != null) patch.activo = !!activo;
+  if (password && String(password).length >= 4) {
+    patch.password_hash = bcrypt.hashSync(String(password), 10);
+  }
+  if (empIds != null) {
+    patch.empleado_ids = [...new Set(empIds.map(Number).filter((n) => n > 0))];
+  }
+  store.updateEncargado(enc.id, patch);
+  res.json({ ok: true });
+});
+
+app.delete("/api/admin/encargados/:id", authAdmin, (req, res) => {
+  store.deleteEncargado(Number(req.params.id));
+  res.json({ ok: true });
+});
+
+app.post("/api/encargado/login", (req, res) => {
+  const { usuario, password } = req.body || {};
+  const enc = store.findEncargadoByUsuario(usuario);
+  if (!enc || !enc.activo || !bcrypt.compareSync(String(password || ""), enc.password_hash)) {
+    return res.status(401).json({ detail: "Usuario o clave incorrectos" });
+  }
+  const token = jwt.sign(
+    { sub: String(enc.id), role: "encargado", nombre: enc.nombre },
+    config.jwtSecret,
+    { expiresIn: "8h" }
+  );
+  res.json({ token, encargado: { nombre: enc.nombre, usuario: enc.usuario } });
+});
+
+app.get("/api/encargado/hoy", authEncargado, (req, res) => {
+  const ids = new Set(req.encargado.empleado_ids || []);
+  const lista = store.empleados.filter((e) => ids.has(e.id));
+  res.json(resumenHoyParaEmpleados(lista));
+});
+
+app.get("/api/encargado/marcaciones", authEncargado, (req, res) => {
+  const dias = Math.min(31, Math.max(1, Number(req.query.dias) || 7));
+  const desde = new Date(Date.now() - dias * 86400000).toISOString();
+  const ids = new Set(req.encargado.empleado_ids || []);
+  const rows = store.marcaciones
+    .filter((m) => ids.has(m.empleado_id) && m.registrado_en >= desde)
+    .sort((a, b) => b.registrado_en.localeCompare(a.registrado_en))
+    .map((m) => {
+      const e = store.findEmpleado(m.empleado_id);
+      const l = store.findLugar(m.lugar_id);
       return {
-        legajo: e.legajo,
-        nombre: e.nombre,
-        entrada: entrada?.registrado_en || null,
-        salida: salida?.registrado_en || null,
-        estado,
+        legajo: e?.legajo,
+        nombre: e?.nombre,
+        lugar: l?.nombre,
+        tipo: m.tipo,
+        hora: m.registrado_en,
       };
     });
-  res.json(filas);
+  res.json(rows);
+});
+
+app.get("/api/admin/hoy", authAdmin, (_req, res) => {
+  res.json(resumenHoyParaEmpleados(store.empleados.filter((e) => e.activo)));
 });
 
 app.get("/api/admin/marcaciones", authAdmin, (_req, res) => {
@@ -341,6 +525,7 @@ app.get("/shared/logo-municipalidad.png", (_req, res) => {
 
 app.use("/shared", express.static(join(WEB, "shared")));
 app.use("/empleado", express.static(join(WEB, "empleado"), { index: "index.html" }));
+app.use("/encargados", express.static(join(WEB, "encargados"), { index: "index.html" }));
 app.use("/admin", express.static(join(WEB, "admin"), { index: "index.html" }));
 app.get("/", (_req, res) => res.sendFile(join(WEB, "index.html")));
 

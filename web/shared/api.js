@@ -16,7 +16,9 @@ export async function api(path, options = {}) {
 }
 
 export function tokenKey(role) {
-  return role === "admin" ? "asist_admin_token" : "asist_emp_token";
+  if (role === "admin") return "asist_admin_token";
+  if (role === "encargado") return "asist_encargado_token";
+  return "asist_emp_token";
 }
 
 export function getToken(role) {
