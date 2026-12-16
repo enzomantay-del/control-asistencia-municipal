@@ -135,6 +135,11 @@ button.secondary {
   color: var(--text);
 }
 
+button.liberar-cel,
+table button.secondary {
+  width: auto;
+}
+
 button:disabled {
   opacity: 0.45;
   cursor: not-allowed;

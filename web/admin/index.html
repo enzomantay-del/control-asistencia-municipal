@@ -104,6 +104,7 @@
                 <th>Legajo</th>
                 <th>Nombre</th>
                 <th>Lugar</th>
+                <th>Celular</th>
               </tr>
             </thead>
             <tbody id="tbl-empleados"></tbody>
@@ -211,13 +212,18 @@
         const lugarNombre = Object.fromEntries(lugares.map((l) => [l.id, l.nombre]));
         document.getElementById("tbl-empleados").innerHTML = empleados.length
           ? empleados
-              .map(
-                (e) => `<tr>
+              .map((e) => {
+                const cel = e.dispositivo_id
+                  ? `<span class="badge ok">Vinculado</span>`
+                  : `<span class="badge warn">Sin vincular</span>`;
+                const btn = `<button type="button" class="secondary liberar-cel" data-id="${e.id}" data-legajo="${e.legajo}" style="margin-top:0.35rem;padding:0.4rem;font-size:0.75rem">Liberar celular</button>`;
+                return `<tr>
             <td>${e.legajo}</td><td>${e.nombre}</td>
-            <td>${lugarNombre[e.lugar_id] || "—"}</td></tr>`
-              )
+            <td>${lugarNombre[e.lugar_id] || "—"}</td>
+            <td>${cel}${btn}</td></tr>`;
+              })
               .join("")
-          : `<tr><td colspan="3" class="sub">Todavía no hay empleados.</td></tr>`;
+          : `<tr><td colspan="4" class="sub">Todavía no hay empleados.</td></tr>`;
 
         document.getElementById("tbl-marc").innerHTML = marc
           .slice(0, 40)
@@ -273,6 +279,26 @@
         await navigator.clipboard.writeText(text);
         showMsg("Copiado al portapapeles.");
       };
+
+      document.getElementById("tbl-empleados").addEventListener("click", async (ev) => {
+        const btn = ev.target.closest(".liberar-cel");
+        if (!btn) return;
+        const id = btn.getAttribute("data-id");
+        const legajo = btn.getAttribute("data-legajo");
+        if (!confirm(`¿Liberar el celular del legajo ${legajo}? Podrá registrarse en otro teléfono.`)) return;
+        btn.disabled = true;
+        try {
+          await api(`/api/admin/empleados/${id}/liberar-celular`, {
+            method: "POST",
+            headers: authHeaders("admin"),
+          });
+          flashNear(btn, "Celular liberado.", "ok", 1200);
+          await loadAll();
+        } catch (e) {
+          flashNear(btn, e.message, "err", 3000);
+          btn.disabled = false;
+        }
+      });
 
       document.getElementById("btn-refresh").onclick = () => loadAll().catch((e) => showMsg(e.message, "err"));
       document.getElementById("btn-logout").onclick = () => {

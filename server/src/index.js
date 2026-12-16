@@ -82,13 +82,31 @@ app.post("/api/empleado/login", (req, res) => {
     registrarFallo(legajo, "login_incorrecto");
     return res.status(401).json({ detail: "Legajo o PIN incorrectos" });
   }
-  if (dispositivoId) {
-    if (emp.dispositivo_id && emp.dispositivo_id !== dispositivoId) {
-      registrarFallo(emp.legajo, "dispositivo_distinto", dispositivoId);
-    } else if (!emp.dispositivo_id) {
-      store.updateEmpleado(emp.id, { dispositivo_id: dispositivoId });
-      emp.dispositivo_id = dispositivoId;
-    }
+  if (!dispositivoId) {
+    return res.status(400).json({
+      detail: "No se detectó el celular. Cerrá la pestaña, volvé a abrir el link y permití el acceso.",
+    });
+  }
+
+  const titularDelCelular = store.findEmpleadoPorDispositivo(dispositivoId, emp.id);
+  if (titularDelCelular) {
+    registrarFallo(emp.legajo, "celular_de_otro_empleado", titularDelCelular.legajo);
+    return res.status(403).json({
+      detail: `Este celular ya está registrado para el legajo ${titularDelCelular.legajo}. Cada persona debe marcar desde su propio teléfono.`,
+    });
+  }
+
+  if (emp.dispositivo_id && emp.dispositivo_id !== dispositivoId) {
+    registrarFallo(emp.legajo, "celular_distinto", dispositivoId);
+    return res.status(403).json({
+      detail:
+        "Tu legajo está vinculado a otro celular. Si cambiaste de teléfono, pedí al supervisor que toque «Liberar celular» en tu ficha.",
+    });
+  }
+
+  if (!emp.dispositivo_id) {
+    store.updateEmpleado(emp.id, { dispositivo_id: dispositivoId });
+    emp.dispositivo_id = dispositivoId;
   }
   const lugar = store.findLugar(emp.lugar_id);
   const token = jwt.sign(
@@ -134,7 +152,12 @@ app.get("/api/empleado/estado", authEmpleado, (req, res) => {
 
 app.post("/api/empleado/marcar", authEmpleado, (req, res) => {
   const emp = req.empleado;
-  const { tipo, lat, lng, precision_metros: precision } = req.body || {};
+  const { tipo, lat, lng, precision_metros: precision, dispositivo_id: dispositivoId } = req.body || {};
+
+  if (emp.dispositivo_id && dispositivoId && emp.dispositivo_id !== dispositivoId) {
+    registrarFallo(emp.legajo, "marcar_celular_distinto", dispositivoId);
+    return res.status(403).json({ detail: "Este celular no coincide con el registrado para tu legajo." });
+  }
   const lugar = store.findLugar(emp.lugar_id);
   if (!lugar || !lugar.activo) return res.status(400).json({ detail: "Lugar no configurado" });
 
@@ -197,6 +220,13 @@ app.get("/api/admin/empleados", authAdmin, (_req, res) => {
   res.json(
     store.empleados.map(({ pin_hash, ...e }) => e)
   );
+});
+
+app.post("/api/admin/empleados/:id/liberar-celular", authAdmin, (req, res) => {
+  const emp = store.findEmpleado(Number(req.params.id));
+  if (!emp) return res.status(404).json({ detail: "Empleado no encontrado" });
+  store.updateEmpleado(emp.id, { dispositivo_id: null });
+  res.json({ ok: true, legajo: emp.legajo });
 });
 
 app.post("/api/admin/empleados", authAdmin, (req, res) => {

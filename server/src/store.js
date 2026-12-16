@@ -86,6 +86,12 @@ export const store = {
   findEmpleadoByLegajo(legajo) {
     return state.empleados.find((e) => e.legajo === legajo);
   },
+  findEmpleadoPorDispositivo(dispositivoId, exceptoId = null) {
+    if (!dispositivoId) return null;
+    return state.empleados.find(
+      (e) => e.activo && e.dispositivo_id === dispositivoId && e.id !== exceptoId
+    );
+  },
   findEmpleado(id) {
     return state.empleados.find((e) => e.id === id);
   },

@@ -25,7 +25,10 @@
         />
       </header>
       <h1>Asistencia municipal</h1>
-      <p class="sub">Marcá entrada y salida en tu puesto. <strong>Este mismo link lo usan todos</strong>; cada uno entra con su legajo y PIN.</p>
+      <p class="sub">
+        Marcá entrada y salida en tu puesto. <strong>Usá siempre el mismo celular</strong> (queda vinculado a tu legajo la primera
+        vez que entrás). El link es común; cada uno entra con su legajo y PIN.
+      </p>
       <div id="msg" class="msg" style="display: none"></div>
 
       <section id="login-view" class="card">
@@ -167,6 +170,7 @@
               lat: pos.coords.latitude,
               lng: pos.coords.longitude,
               precision_metros: pos.coords.accuracy,
+              dispositivo_id: deviceId(),
             }),
           });
           const hora = new Date(data.hora).toLocaleString("es-AR");
