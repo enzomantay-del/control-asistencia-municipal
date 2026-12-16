@@ -81,6 +81,25 @@
             <select id="e-lugar"></select>
           </div>
           <button type="button" id="btn-empleado">Alta empleado</button>
+          <p class="sub" style="margin-top: 0.75rem; margin-bottom: 0">
+            Primero tocá <strong>Guardar lugar</strong> arriba. Después del alta, mirá la lista de abajo o la tabla
+            <strong>Hoy</strong> (debe figurar como «Sin entrada»).
+          </p>
+          <div id="msg-empleado" class="msg" style="display: none; margin-top: 0.75rem"></div>
+        </div>
+
+        <div class="card">
+          <h2 style="font-size: 1.05rem; margin-top: 0">Personal cargado</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Legajo</th>
+                <th>Nombre</th>
+                <th>Lugar</th>
+              </tr>
+            </thead>
+            <tbody id="tbl-empleados"></tbody>
+          </table>
         </div>
 
         <div class="card">
@@ -129,10 +148,12 @@
           `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(shareInfo.empleado_url)}`;
       }
 
-      function showMsg(t, k = "ok") {
-        msg.textContent = t;
-        msg.className = `msg ${k}`;
-        msg.style.display = "block";
+      function showMsg(t, k = "ok", alsoEl = null) {
+        const el = alsoEl || msg;
+        el.textContent = t;
+        el.className = `msg ${k}`;
+        el.style.display = "block";
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
       }
 
       function fmt(iso) {
@@ -147,11 +168,12 @@
       }
 
       async function loadAll() {
-        const [hoy, lugares, marc, fails] = await Promise.all([
+        const [hoy, lugares, marc, fails, empleados] = await Promise.all([
           api("/api/admin/hoy", { headers: authHeaders("admin") }),
           api("/api/admin/lugares", { headers: authHeaders("admin") }),
           api("/api/admin/marcaciones", { headers: authHeaders("admin") }),
           api("/api/admin/intentos", { headers: authHeaders("admin") }),
+          api("/api/admin/empleados", { headers: authHeaders("admin") }),
         ]);
 
         document.getElementById("tbl-hoy").innerHTML = hoy
@@ -173,7 +195,22 @@
           .join("");
 
         const sel = document.getElementById("e-lugar");
-        sel.innerHTML = lugares.map((l) => `<option value="${l.id}">${l.nombre}</option>`).join("");
+        if (!lugares.length) {
+          sel.innerHTML = `<option value="">— Primero guardá un lugar —</option>`;
+        } else {
+          sel.innerHTML = lugares.map((l) => `<option value="${l.id}">${l.nombre}</option>`).join("");
+        }
+
+        const lugarNombre = Object.fromEntries(lugares.map((l) => [l.id, l.nombre]));
+        document.getElementById("tbl-empleados").innerHTML = empleados.length
+          ? empleados
+              .map(
+                (e) => `<tr>
+            <td>${e.legajo}</td><td>${e.nombre}</td>
+            <td>${lugarNombre[e.lugar_id] || "—"}</td></tr>`
+              )
+              .join("")
+          : `<tr><td colspan="3" class="sub">Todavía no hay empleados.</td></tr>`;
 
         document.getElementById("tbl-marc").innerHTML = marc
           .slice(0, 40)
@@ -267,21 +304,53 @@
       };
 
       document.getElementById("btn-empleado").onclick = async () => {
+        const msgEmp = document.getElementById("msg-empleado");
+        const btn = document.getElementById("btn-empleado");
+        const legajo = document.getElementById("e-legajo").value.trim();
+        const nombre = document.getElementById("e-nombre").value.trim();
+        const pin = document.getElementById("e-pin").value;
+        const lugarId = parseInt(document.getElementById("e-lugar").value, 10);
+
+        if (!legajo || !nombre) {
+          showMsg("Completá legajo y nombre.", "err", msgEmp);
+          return;
+        }
+        if (!pin || pin.length < 4) {
+          showMsg("El PIN debe tener al menos 4 caracteres.", "err", msgEmp);
+          return;
+        }
+        if (!lugarId) {
+          showMsg('Primero guardá el lugar con "Guardar lugar" y elegilo en la lista.', "err", msgEmp);
+          return;
+        }
+        if (!getToken("admin")) {
+          showMsg("La sesión venció. Salí y volvé a entrar al panel.", "err", msgEmp);
+          return;
+        }
+
+        btn.disabled = true;
+        btn.textContent = "Guardando…";
         try {
           await api("/api/admin/empleados", {
             method: "POST",
             headers: authHeaders("admin"),
-            body: JSON.stringify({
-              legajo: document.getElementById("e-legajo").value,
-              nombre: document.getElementById("e-nombre").value,
-              pin: document.getElementById("e-pin").value,
-              lugar_id: parseInt(document.getElementById("e-lugar").value, 10),
-            }),
+            body: JSON.stringify({ legajo, nombre, pin, lugar_id: lugarId }),
           });
-          showMsg("Empleado dado de alta.");
+          showMsg(`Listo: ${nombre} (${legajo.toUpperCase()}) quedó cargado/a.`, "ok", msgEmp);
+          showMsg(`Empleado ${legajo.toUpperCase()} dado de alta.`, "ok");
+          document.getElementById("e-legajo").value = "";
+          document.getElementById("e-nombre").value = "";
+          document.getElementById("e-pin").value = "";
           await loadAll();
         } catch (e) {
-          showMsg(e.message, "err");
+          const text =
+            e.message === "Sesión inválida" || e.message === "Falta autenticación"
+              ? "Sesión vencida. Tocá Salir y entrá de nuevo con supervisor y tu clave."
+              : e.message;
+          showMsg(text, "err", msgEmp);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "Alta empleado";
         }
       };
 

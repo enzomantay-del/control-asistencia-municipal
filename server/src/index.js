@@ -212,8 +212,18 @@ app.post("/api/admin/empleados", authAdmin, (req, res) => {
   const leg = String(legajo || "")
     .trim()
     .toUpperCase();
+  if (!leg || !String(nombre || "").trim()) {
+    return res.status(400).json({ detail: "Faltan legajo o nombre" });
+  }
+  if (!pin || String(pin).length < 4) {
+    return res.status(400).json({ detail: "El PIN debe tener al menos 4 caracteres" });
+  }
+  const lugar = store.findLugar(Number(lugarId));
+  if (!lugar) {
+    return res.status(400).json({ detail: "Elegí un lugar válido (primero guardá el lugar)" });
+  }
   if (store.findEmpleadoByLegajo(leg)) {
-    return res.status(400).json({ detail: "Legajo ya existe" });
+    return res.status(400).json({ detail: "Legajo ya existe — usá otro número o borrá el anterior" });
   }
   const id = store.addEmpleado({
     legajo: leg,
