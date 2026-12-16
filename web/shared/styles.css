@@ -21,6 +21,52 @@ body {
   color: var(--text);
 }
 
+.muni-header {
+  margin-bottom: 1rem;
+}
+
+.muni-header img {
+  display: block;
+  max-width: min(320px, 100%);
+  height: auto;
+}
+
+.admin-wrap .muni-header img {
+  max-width: 360px;
+}
+
+.toast-slot {
+  margin-top: 0.65rem;
+  min-height: 0;
+}
+
+.toast-pop {
+  animation: toast-in 0.2s ease;
+  margin-bottom: 0;
+}
+
+.toast-pop.toast-out {
+  animation: toast-out 0.25s ease forwards;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
 .wrap {
   max-width: 420px;
   margin: 0 auto;

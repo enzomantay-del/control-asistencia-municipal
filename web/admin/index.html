@@ -8,6 +8,9 @@
   </head>
   <body>
     <div class="admin-wrap">
+      <header class="muni-header">
+        <img src="/shared/logo-municipalidad.png" alt="Municipalidad de Jardín América" width="360" height="auto" />
+      </header>
       <h1>Panel supervisor</h1>
       <p class="sub">Control de asistencia del personal en puestos remotos.</p>
       <div id="msg" class="msg" style="display: none"></div>
@@ -85,7 +88,6 @@
             Primero tocá <strong>Guardar lugar</strong> arriba. Después del alta, mirá la lista de abajo o la tabla
             <strong>Hoy</strong> (debe figurar como «Sin entrada»).
           </p>
-          <div id="msg-empleado" class="msg" style="display: none; margin-top: 0.75rem"></div>
         </div>
 
         <div class="card">
@@ -137,6 +139,7 @@
 
     <script type="module">
       import { api, apiBase, authHeaders, clearToken, getToken, setToken } from "/shared/api.js";
+      import { flashNear } from "/shared/toast.js";
 
       const msg = document.getElementById("msg");
       let shareInfo = null;
@@ -148,12 +151,10 @@
           `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(shareInfo.empleado_url)}`;
       }
 
-      function showMsg(t, k = "ok", alsoEl = null) {
-        const el = alsoEl || msg;
-        el.textContent = t;
-        el.className = `msg ${k}`;
-        el.style.display = "block";
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      function showMsg(t, k = "ok") {
+        msg.textContent = t;
+        msg.className = `msg ${k}`;
+        msg.style.display = "block";
       }
 
       function fmt(iso) {
@@ -285,26 +286,40 @@
       };
 
       document.getElementById("btn-lugar").onclick = async () => {
+        const btn = document.getElementById("btn-lugar");
+        const nombre = document.getElementById("l-nombre").value.trim();
+        const lat = parseFloat(document.getElementById("l-lat").value);
+        const lng = parseFloat(document.getElementById("l-lng").value);
+        if (!nombre || Number.isNaN(lat) || Number.isNaN(lng)) {
+          flashNear(btn, "Completá nombre y coordenadas.", "err", 2500);
+          return;
+        }
+        btn.disabled = true;
         try {
           await api("/api/admin/lugares", {
             method: "POST",
             headers: authHeaders("admin"),
             body: JSON.stringify({
-              nombre: document.getElementById("l-nombre").value,
-              lat: parseFloat(document.getElementById("l-lat").value),
-              lng: parseFloat(document.getElementById("l-lng").value),
+              nombre,
+              lat,
+              lng,
               radio_metros: parseInt(document.getElementById("l-radio").value, 10) || 100,
             }),
           });
-          showMsg("Lugar guardado.");
+          document.getElementById("l-nombre").value = "";
+          document.getElementById("l-lat").value = "";
+          document.getElementById("l-lng").value = "";
+          document.getElementById("l-radio").value = "100";
+          flashNear(btn, "Lugar guardado.", "ok", 1200);
           await loadAll();
         } catch (e) {
-          showMsg(e.message, "err");
+          flashNear(btn, e.message, "err", 3000);
+        } finally {
+          btn.disabled = false;
         }
       };
 
       document.getElementById("btn-empleado").onclick = async () => {
-        const msgEmp = document.getElementById("msg-empleado");
         const btn = document.getElementById("btn-empleado");
         const legajo = document.getElementById("e-legajo").value.trim();
         const nombre = document.getElementById("e-nombre").value.trim();
@@ -312,19 +327,19 @@
         const lugarId = parseInt(document.getElementById("e-lugar").value, 10);
 
         if (!legajo || !nombre) {
-          showMsg("Completá legajo y nombre.", "err", msgEmp);
+          flashNear(btn, "Completá legajo y nombre.", "err", 2500);
           return;
         }
         if (!pin || pin.length < 4) {
-          showMsg("El PIN debe tener al menos 4 caracteres.", "err", msgEmp);
+          flashNear(btn, "El PIN debe tener al menos 4 caracteres.", "err", 2500);
           return;
         }
         if (!lugarId) {
-          showMsg('Primero guardá el lugar con "Guardar lugar" y elegilo en la lista.', "err", msgEmp);
+          flashNear(btn, 'Primero guardá un lugar con "Guardar lugar".', "err", 3000);
           return;
         }
         if (!getToken("admin")) {
-          showMsg("La sesión venció. Salí y volvé a entrar al panel.", "err", msgEmp);
+          flashNear(btn, "Sesión vencida. Salí y volvé a entrar.", "err", 3000);
           return;
         }
 
@@ -336,18 +351,17 @@
             headers: authHeaders("admin"),
             body: JSON.stringify({ legajo, nombre, pin, lugar_id: lugarId }),
           });
-          showMsg(`Listo: ${nombre} (${legajo.toUpperCase()}) quedó cargado/a.`, "ok", msgEmp);
-          showMsg(`Empleado ${legajo.toUpperCase()} dado de alta.`, "ok");
           document.getElementById("e-legajo").value = "";
           document.getElementById("e-nombre").value = "";
           document.getElementById("e-pin").value = "";
+          flashNear(btn, `${nombre} cargado/a (legajo ${legajo.toUpperCase()}).`, "ok", 1200);
           await loadAll();
         } catch (e) {
           const text =
             e.message === "Sesión inválida" || e.message === "Falta autenticación"
-              ? "Sesión vencida. Tocá Salir y entrá de nuevo con supervisor y tu clave."
+              ? "Sesión vencida. Tocá Salir y entrá de nuevo."
               : e.message;
-          showMsg(text, "err", msgEmp);
+          flashNear(btn, text, "err", 3500);
         } finally {
           btn.disabled = false;
           btn.textContent = "Alta empleado";

@@ -1,7 +1,14 @@
 self.addEventListener("install", (e) => {
   e.waitUntil(
-    caches.open("asist-v2").then((c) =>
-      c.addAll(["/empleado/", "/shared/styles.css", "/shared/api.js", "/empleado/icon.svg", "/empleado/manifest.webmanifest"])
+    caches.open("asist-v3").then((c) =>
+      c.addAll([
+        "/empleado/",
+        "/shared/styles.css",
+        "/shared/api.js",
+        "/shared/logo-municipalidad.png",
+        "/empleado/icon.svg",
+        "/empleado/manifest.webmanifest",
+      ])
     )
   );
 });
