@@ -3,8 +3,17 @@ export function apiBase() {
   return window.location.origin;
 }
 
+export function supervisorSessionHeader() {
+  const t = getToken("admin");
+  return t ? { "X-Supervisor-Token": t } : {};
+}
+
 export async function api(path, options = {}) {
-  const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+  const headers = {
+    "Content-Type": "application/json",
+    ...supervisorSessionHeader(),
+    ...(options.headers || {}),
+  };
   const res = await fetch(`${apiBase()}${path}`, { ...options, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
