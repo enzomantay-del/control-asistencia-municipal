@@ -76,11 +76,15 @@ function dispositivoIdHeader(req) {
   return String(req.headers["x-dispositivo-id"] || "").trim() || null;
 }
 
-function celularOcupadoPorOtro(dispositivoId, { exceptEmpId = null, exceptEncId = null } = {}) {
-  const emp = store.findEmpleadoPorDispositivo(dispositivoId, exceptEmpId);
-  if (emp) return { rol: "empleado", etiqueta: `legajo ${emp.legajo}` };
-  const enc = store.findEncargadoPorDispositivo(dispositivoId, exceptEncId);
-  if (enc) return { rol: "encargado", etiqueta: `encargado/a ${enc.nombre}` };
+/** Misma regla por rol: un legajo o un encargado por celular, sin mezclar roles entre sí. */
+function celularOcupadoEnRol(dispositivoId, rol, exceptId = null) {
+  if (rol === "empleado") {
+    const emp = store.findEmpleadoPorDispositivo(dispositivoId, exceptId);
+    if (emp) return { etiqueta: `legajo ${emp.legajo}` };
+    return null;
+  }
+  const enc = store.findEncargadoPorDispositivo(dispositivoId, exceptId);
+  if (enc) return { etiqueta: `encargado/a ${enc.nombre}` };
   return null;
 }
 
@@ -179,15 +183,11 @@ app.post("/api/empleado/login", (req, res) => {
     });
   }
 
-  const ocupado = celularOcupadoPorOtro(dispositivoId, { exceptEmpId: emp.id });
+  const ocupado = celularOcupadoEnRol(dispositivoId, "empleado", emp.id);
   if (ocupado) {
-    registrarFallo(emp.legajo, "celular_de_otro_usuario", ocupado.etiqueta);
-    const quien =
-      ocupado.rol === "empleado"
-        ? `el ${ocupado.etiqueta}`
-        : `la cuenta de ${ocupado.etiqueta}`;
+    registrarFallo(emp.legajo, "celular_de_otro_empleado", ocupado.etiqueta);
     return res.status(403).json({
-      detail: `Este celular ya está registrado para ${quien}. Un celular, una persona.`,
+      detail: `Este celular ya está registrado para el ${ocupado.etiqueta}. Un celular, un legajo para marcar.`,
     });
   }
 
@@ -511,15 +511,11 @@ app.post("/api/encargado/login", (req, res) => {
     });
   }
 
-  const ocupado = celularOcupadoPorOtro(dispositivoId, { exceptEncId: enc.id });
+  const ocupado = celularOcupadoEnRol(dispositivoId, "encargado", enc.id);
   if (ocupado) {
     registrarFallo(enc.usuario, "encargado_celular_de_otro", ocupado.etiqueta);
-    const quien =
-      ocupado.rol === "encargado"
-        ? `otra cuenta de encargado (${ocupado.etiqueta})`
-        : `el ${ocupado.etiqueta}`;
     return res.status(403).json({
-      detail: `Este celular ya está registrado para ${quien}. Un celular, un encargado.`,
+      detail: `Este celular ya está registrado para ${ocupado.etiqueta}. Un celular, un encargado/a.`,
     });
   }
 
