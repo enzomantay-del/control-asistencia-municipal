@@ -56,22 +56,102 @@
           </div>
         </div>
 
+        <div class="card" id="card-rrhh">
+          <h2 style="font-size: 1.05rem; margin-top: 0">Reportes RRHH (etapa 1)</h2>
+          <p class="sub">
+            Rankings y horas según las marcaciones reales. Horario esperado configurable; sábados, domingos y feriados
+            no cuentan como laborables.
+          </p>
+          <div class="row" style="flex-wrap: wrap; align-items: flex-end; gap: 0.5rem">
+            <label style="min-width: 7rem"
+              >Período<br /><select id="rep-periodo">
+                <option value="mes">Mes actual</option>
+                <option value="semana">Semana actual</option>
+              </select></label
+            >
+            <label style="min-width: 8rem"
+              >Sector<br /><select id="rep-sector" class="sector-select"></select></label
+            >
+            <button type="button" id="btn-rep-load" style="margin-top: 1.1rem">Ver reportes</button>
+          </div>
+          <p id="rep-meta" class="sub" style="margin: 0.75rem 0 0"></p>
+          <h3 style="font-size: 0.95rem">Parámetros de horario</h3>
+          <div class="row" style="flex-wrap: wrap">
+            <label
+              >Entrada (general)<br /><input id="rrhh-entrada" placeholder="08:00" style="max-width: 6rem"
+            /></label>
+            <label
+              >Salida (general)<br /><input id="rrhh-salida" placeholder="16:00" style="max-width: 6rem"
+            /></label>
+            <label
+              >Tolerancia (min)<br /><input id="rrhh-tol" type="number" min="0" max="120" style="max-width: 5rem"
+            /></label>
+          </div>
+          <label>Feriados (una fecha por línea, AAAA-MM-DD)</label>
+          <textarea id="rrhh-feriados" rows="3" style="width: 100%; max-width: 28rem"></textarea>
+          <button type="button" id="btn-rrhh-save" class="secondary">Guardar parámetros</button>
+          <h3 style="font-size: 0.95rem; margin-top: 1rem">Más puntuales (entrada a horario)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Legajo</th>
+                  <th>Nombre</th>
+                  <th>% puntual</th>
+                  <th>Tardanzas</th>
+                </tr>
+              </thead>
+              <tbody id="tbl-rank-punt"></tbody>
+            </table>
+          </div>
+          <h3 style="font-size: 0.95rem">Mejor asistencia (días con marca)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Legajo</th>
+                  <th>Nombre</th>
+                  <th>% asist.</th>
+                  <th>Faltas</th>
+                </tr>
+              </thead>
+              <tbody id="tbl-rank-asist"></tbody>
+            </table>
+          </div>
+          <h3 style="font-size: 0.95rem">Horas trabajadas en el período</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Legajo</th>
+                  <th>Nombre</th>
+                  <th>Horas</th>
+                  <th>Días c/ entrada</th>
+                </tr>
+              </thead>
+              <tbody id="tbl-rrhh-horas"></tbody>
+            </table>
+          </div>
+        </div>
+
         <div class="card">
           <h2 style="font-size: 1.05rem; margin-top: 0">Hoy</h2>
           <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Legajo</th>
-                <th>Nombre</th>
-                <th>Entrada</th>
-                <th>Salida</th>
-                <th>Lugar</th>
-                <th>Estado</th>
-              </tr>
-            </thead>
-            <tbody id="tbl-hoy"></tbody>
-          </table>
+            <table>
+              <thead>
+                <tr>
+                  <th>Legajo</th>
+                  <th>Nombre</th>
+                  <th>Entrada</th>
+                  <th>Salida</th>
+                  <th>Lugar</th>
+                  <th>Estado</th>
+                </tr>
+              </thead>
+              <tbody id="tbl-hoy"></tbody>
+            </table>
           </div>
         </div>
 
@@ -303,6 +383,89 @@
       fillSectorSelect(document.getElementById("enc-sector"));
       fillSectorSelect(document.getElementById("edit-enc-sector"));
       fillSectorSelect(document.getElementById("emp-filter-sector"), "Todos los sectores");
+      fillSectorSelect(document.getElementById("rep-sector"), "Todos los sectores");
+
+      async function loadRrhhConfig() {
+        try {
+          const d = await api("/api/admin/parametros-rrhh", { headers: authHeaders("admin") });
+          document.getElementById("rrhh-entrada").value = d.parametros?.hora_entrada_default || "08:00";
+          document.getElementById("rrhh-salida").value = d.parametros?.hora_salida_default || "16:00";
+          document.getElementById("rrhh-tol").value = d.parametros?.tolerancia_minutos ?? 15;
+          document.getElementById("rrhh-feriados").value = (d.feriados || []).join("\n");
+        } catch (_) {}
+      }
+
+      async function loadReportes() {
+        const periodo = document.getElementById("rep-periodo").value;
+        const sector = document.getElementById("rep-sector").value;
+        let url = `/api/admin/reportes/resumen?periodo=${encodeURIComponent(periodo)}`;
+        if (sector) url += `&sector=${encodeURIComponent(sector)}`;
+        const rep = await api(url, { headers: authHeaders("admin") });
+        const secLbl = sector ? ` · sector ${sector}` : "";
+        document.getElementById("rep-meta").textContent =
+          `Período ${rep.desde} a ${rep.hasta}${secLbl} · ${rep.dias_laborables_en_periodo} días laborables · tolerancia ${rep.tolerancia_minutos} min`;
+        document.getElementById("tbl-rank-punt").innerHTML = rep.ranking_puntualidad
+          .map(
+            (r, i) => `<tr>
+            <td>${i + 1}</td><td>${r.legajo}</td><td>${r.nombre}</td>
+            <td>${r.pct_puntualidad}%</td><td>${r.llegadas_tarde}</td></tr>`
+          )
+          .join("");
+        document.getElementById("tbl-rank-asist").innerHTML = rep.ranking_asistencia
+          .map(
+            (r, i) => `<tr>
+            <td>${i + 1}</td><td>${r.legajo}</td><td>${r.nombre}</td>
+            <td>${r.pct_asistencia}%</td><td>${r.faltas_sin_marca}</td></tr>`
+          )
+          .join("");
+        const horas = [...rep.filas].sort((a, b) => b.horas_trabajadas - a.horas_trabajadas);
+        document.getElementById("tbl-rrhh-horas").innerHTML = horas
+          .map(
+            (r) => `<tr>
+            <td>${r.legajo}</td><td>${r.nombre}</td>
+            <td>${r.horas_trabajadas}</td><td>${r.dias_con_entrada}</td></tr>`
+          )
+          .join("");
+      }
+
+      document.getElementById("btn-rep-load").onclick = async () => {
+        const btn = document.getElementById("btn-rep-load");
+        try {
+          btn.disabled = true;
+          await loadReportes();
+        } catch (e) {
+          flashNear(btn, e.message, "err", 3500);
+        } finally {
+          btn.disabled = false;
+        }
+      };
+
+      document.getElementById("btn-rrhh-save").onclick = async () => {
+        const btn = document.getElementById("btn-rrhh-save");
+        try {
+          const feriados = document
+            .getElementById("rrhh-feriados")
+            .value.split(/\r?\n/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+          await api("/api/admin/parametros-rrhh", {
+            method: "PUT",
+            headers: authHeaders("admin"),
+            body: JSON.stringify({
+              parametros: {
+                hora_entrada_default: document.getElementById("rrhh-entrada").value.trim() || "08:00",
+                hora_salida_default: document.getElementById("rrhh-salida").value.trim() || "16:00",
+                tolerancia_minutos: Number(document.getElementById("rrhh-tol").value) || 15,
+              },
+              feriados,
+            }),
+          });
+          flashNear(btn, "Parámetros guardados.", "ok", 1500);
+          await loadReportes();
+        } catch (e) {
+          flashNear(btn, e.message, "err", 3500);
+        }
+      };
 
       function remountEncEmpPick(containerId, selected = []) {
         const sector =
@@ -839,7 +1002,7 @@
 
       loadPersistInfo();
       loadShareInfo()
-        .then(loadAll)
+        .then(() => Promise.all([loadAll(), loadRrhhConfig(), loadReportes()]))
         .catch(() => {
           clearToken("admin");
           location.href = "/?perfil=supervisor";

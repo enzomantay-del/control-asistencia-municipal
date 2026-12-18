@@ -14,7 +14,15 @@ import {
   snapshotState,
   replaceState,
   persistenceInfo,
+  storeStatus,
+  isStoreReady,
+  getParametrosRrhh,
+  updateParametrosRrhh,
+  getHorariosSector,
+  setHorarioSector,
+  setFeriados,
 } from "./db.js";
+import { generarReporteRrhh, rangoMesActual, rangoSemanaActual } from "./reportes.js";
 import { lugarIdsDeEmpleado, nombresLugaresEmpleado, resolverLugarPorGps } from "./empleadoLugares.js";
 import { SECTORES, normalizarSector, sectorValido } from "./sectors.js";
 
@@ -25,6 +33,15 @@ const app = express();
 app.set("trust proxy", 1);
 app.use(cors());
 app.use(express.json());
+
+app.use((req, res, next) => {
+  if (!req.path.startsWith("/api/")) return next();
+  if (req.path === "/api/public/info") return next();
+  if (!isStoreReady()) {
+    return res.status(503).json({ detail: "Sistema iniciando. Esperá unos segundos y actualizá." });
+  }
+  next();
+});
 
 function urlSistema(req) {
   const base = config.publicUrl || `${req.protocol}://${req.get("host")}`;
@@ -164,8 +181,11 @@ function lugarPublico(l) {
 }
 
 app.get("/health", (_req, res) => {
-  res.json({
-    ok: true,
+  const st = storeStatus();
+  res.status(200).json({
+    ok: st.ready,
+    starting: !st.ready,
+    init_error: st.error,
     service: "asistencia-municipal",
     runtime: "node",
     persistence: persistenceInfo(),
@@ -308,6 +328,56 @@ app.post("/api/empleado/marcar", authEmpleado, (req, res) => {
     lugar: lugar.nombre,
     distancia_metros: Math.round(resuelto.dist * 10) / 10,
   });
+});
+
+app.get("/api/admin/parametros-rrhh", authAdmin, (_req, res) => {
+  const snap = snapshotState();
+  res.json({
+    parametros: getParametrosRrhh(),
+    horarios_sector: getHorariosSector(),
+    feriados: snap.feriados || [],
+  });
+});
+
+app.put("/api/admin/parametros-rrhh", authAdmin, (req, res) => {
+  const { parametros, horarios_sector, feriados } = req.body || {};
+  if (parametros && typeof parametros === "object") {
+    const p = { ...parametros };
+    if (p.tolerancia_minutos != null) p.tolerancia_minutos = Math.max(0, Math.min(120, Number(p.tolerancia_minutos)));
+    updateParametrosRrhh(p);
+  }
+  if (horarios_sector && typeof horarios_sector === "object") {
+    for (const [sec, h] of Object.entries(horarios_sector)) {
+      setHorarioSector(sec, h);
+    }
+  }
+  if (Array.isArray(feriados)) setFeriados(feriados);
+  const snap = snapshotState();
+  res.json({
+    parametros: getParametrosRrhh(),
+    horarios_sector: getHorariosSector(),
+    feriados: snap.feriados || [],
+  });
+});
+
+app.get("/api/admin/reportes/resumen", authAdmin, (req, res) => {
+  try {
+    let { desde, hasta, sector } = req.query;
+    if (req.query.periodo === "semana") ({ desde, hasta } = rangoSemanaActual());
+    else if (req.query.periodo === "mes") ({ desde, hasta } = rangoMesActual());
+    if (!desde || !hasta) {
+      ({ desde, hasta } = rangoMesActual());
+    }
+    const snap = snapshotState();
+    const rep = generarReporteRrhh(snap, {
+      desde,
+      hasta,
+      sector: sector ? normalizarSector(sector) : null,
+    });
+    res.json(rep);
+  } catch (e) {
+    res.status(400).json({ detail: e.message || "No se pudo generar el reporte" });
+  }
 });
 
 app.get("/api/admin/sectores", authAdmin, (_req, res) => {
@@ -687,16 +757,16 @@ process.on("unhandledRejection", (err) => {
   console.error("[unhandledRejection]", err);
 });
 
-try {
-  await initStore();
-} catch (err) {
-  console.error("[store] Error al iniciar datos:", err);
-}
-const pinfo = persistenceInfo();
-console.log(`[store] Persistencia: ${pinfo.kind}`);
-
 app.listen(config.port, config.host, () => {
   console.log(`Sistema:     http://127.0.0.1:${config.port}/`);
   console.log(`Supervisor:  http://127.0.0.1:${config.port}/admin/`);
   console.log(`Empleados:   http://127.0.0.1:${config.port}/empleado/`);
+  initStore()
+    .then(() => {
+      const pinfo = persistenceInfo();
+      console.log(`[store] Listo. Persistencia: ${pinfo.kind}`);
+    })
+    .catch((err) => {
+      console.error("[store] Error al iniciar datos:", err);
+    });
 });

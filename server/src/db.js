@@ -5,4 +5,12 @@ export {
   snapshotState,
   replaceState,
   persistenceInfo,
+  storeStatus,
+  isStoreReady,
+  getParametrosRrhh,
+  updateParametrosRrhh,
+  getHorariosSector,
+  setHorarioSector,
+  setFeriados,
+  listMarcaciones,
 } from "./store.js";

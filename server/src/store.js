@@ -14,12 +14,21 @@ const dataFile = config.dbPath.endsWith(".json")
 
 mkdirSync(dirname(dataFile), { recursive: true });
 
+const defaultParametrosRrhh = () => ({
+  tolerancia_minutos: 15,
+  hora_entrada_default: "08:00",
+  hora_salida_default: "16:00",
+});
+
 const empty = () => ({
   lugares: [],
   empleados: [],
   encargados: [],
   marcaciones: [],
   intentos_fallidos: [],
+  parametros_rrhh: defaultParametrosRrhh(),
+  horarios_sector: {},
+  feriados: [],
   seq: { lugares: 1, empleados: 1, encargados: 1, marcaciones: 1, intentos_fallidos: 1 },
 });
 
@@ -28,6 +37,8 @@ let state = empty();
 let pg = null;
 let persistenceKind = "file";
 let saveChain = Promise.resolve();
+let storeReady = false;
+let storeInitError = null;
 
 export function persistenceInfo() {
   return { kind: persistenceKind, dataFile, postgres: !!pg };
@@ -70,7 +81,38 @@ function migrate() {
       dirty = true;
     }
   }
+  if (!state.parametros_rrhh) {
+    state.parametros_rrhh = defaultParametrosRrhh();
+    dirty = true;
+  } else {
+    const d = defaultParametrosRrhh();
+    for (const k of Object.keys(d)) {
+      if (state.parametros_rrhh[k] == null) {
+        state.parametros_rrhh[k] = d[k];
+        dirty = true;
+      }
+    }
+  }
+  if (!state.horarios_sector || typeof state.horarios_sector !== "object") {
+    state.horarios_sector = {};
+    dirty = true;
+  }
+  if (!Array.isArray(state.feriados)) {
+    state.feriados = [];
+    dirty = true;
+  }
   if (dirty) saveSync();
+}
+
+export function storeStatus() {
+  return {
+    ready: storeReady,
+    error: storeInitError ? String(storeInitError.message || storeInitError) : null,
+  };
+}
+
+export function isStoreReady() {
+  return storeReady;
 }
 
 function writeFileAtomic(targetPath, text) {
@@ -172,28 +214,87 @@ async function bootstrapPostgres(dbUrl) {
 }
 
 export async function initStore() {
-  const dbUrl = process.env.DATABASE_URL?.trim();
-  if (dbUrl) {
-    persistenceKind = "postgres";
-    try {
-      await withTimeout(bootstrapPostgres(dbUrl), 12_000, "Conexión Postgres");
-      return;
-    } catch (err) {
-      console.error("[store] Postgres no disponible, usando archivo local:", err.message);
-      pg = null;
-      persistenceKind = "file-fallback";
+  storeReady = false;
+  storeInitError = null;
+  try {
+    const dbUrl = process.env.DATABASE_URL?.trim();
+    if (dbUrl) {
+      persistenceKind = "postgres";
+      try {
+        await withTimeout(bootstrapPostgres(dbUrl), 18_000, "Conexión Postgres");
+        return;
+      } catch (err) {
+        console.error("[store] Postgres no disponible, usando archivo local:", err.message);
+        pg = null;
+        persistenceKind = "file-fallback";
+      }
     }
-  }
 
-  const fromFile = loadFromFile();
-  if (fromFile) {
-    state = fromFile;
-    migrate();
-    console.log("[store] Datos cargados desde archivo.");
-    return;
+    const fromFile = loadFromFile();
+    if (fromFile) {
+      state = fromFile;
+      migrate();
+      console.log("[store] Datos cargados desde archivo.");
+      return;
+    }
+    seedDemo();
+    console.log("[store] Base nueva en archivo (demo).");
+  } catch (err) {
+    storeInitError = err;
+    console.error("[store] Error crítico al cargar datos:", err);
+    if (emptyState(state)) {
+      try {
+        seedDemo();
+      } catch (_) {}
+    }
+  } finally {
+    storeReady = true;
   }
-  seedDemo();
-  console.log("[store] Base nueva en archivo (demo).");
+}
+
+export function getParametrosRrhh() {
+  return JSON.parse(JSON.stringify(state.parametros_rrhh || defaultParametrosRrhh()));
+}
+
+export function updateParametrosRrhh(patch) {
+  state.parametros_rrhh = { ...defaultParametrosRrhh(), ...state.parametros_rrhh, ...patch };
+  migrate();
+  saveSync();
+  return getParametrosRrhh();
+}
+
+export function getHorariosSector() {
+  return JSON.parse(JSON.stringify(state.horarios_sector || {}));
+}
+
+export function setHorarioSector(sector, horario) {
+  const s = String(sector || "").trim();
+  if (!s) return getHorariosSector();
+  if (!horario || (!horario.entrada && !horario.salida)) {
+    delete state.horarios_sector[s];
+  } else {
+    state.horarios_sector[s] = {
+      entrada: horario.entrada || state.parametros_rrhh.hora_entrada_default,
+      salida: horario.salida || state.parametros_rrhh.hora_salida_default,
+    };
+  }
+  saveSync();
+  return getHorariosSector();
+}
+
+export function setFeriados(fechas) {
+  const set = new Set();
+  for (const f of fechas || []) {
+    const t = String(f).trim().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(t)) set.add(t);
+  }
+  state.feriados = [...set].sort();
+  saveSync();
+  return state.feriados;
+}
+
+export function listMarcaciones() {
+  return state.marcaciones;
 }
 
 export function snapshotState() {
