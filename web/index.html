@@ -4,6 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0f172a" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Asistencia" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/empleado/icon.svg" />
     <title>Sistema de asistencia</title>
     <link rel="stylesheet" href="/shared/styles.css?v=2" />
   </head>
@@ -37,6 +42,16 @@
       <details class="card portal-panel" name="acceso" id="panel-personal">
         <summary><span class="portal-role">Personal</span><span class="portal-hint">Legajo y PIN</span></summary>
         <p class="sub portal-panel-desc">Marcá entrada y salida en tu puesto desde el celular.</p>
+        <div class="card install-hint" style="background: #0f172a; margin-bottom: 0.75rem; padding: 0.75rem">
+          <p class="sub" style="margin: 0 0 0.5rem">
+            <strong>Acceso directo (recomendado):</strong> después de abrir este link una vez, en Chrome tocá
+            <strong>⋮ → Instalar aplicación</strong> o <strong>Agregar a la pantalla de inicio</strong>. Usá siempre el
+            ícono <strong>«Asistencia»</strong> en el escritorio del celular (no abras el link de WhatsApp cada vez).
+          </p>
+          <button type="button" id="btn-install-pwa" class="secondary" style="display: none; margin-bottom: 0">
+            Instalar en el celular
+          </button>
+        </div>
         <label for="p-legajo">Legajo</label>
         <input id="p-legajo" autocomplete="username" placeholder="Ej. 00001" />
         <label for="p-pin">PIN (contraseña personal)</label>
@@ -159,6 +174,25 @@
           showMsg(e.message, "err");
         }
       };
+
+      let deferredInstall = null;
+      window.addEventListener("beforeinstallprompt", (e) => {
+        e.preventDefault();
+        deferredInstall = e;
+        const b = document.getElementById("btn-install-pwa");
+        if (b) b.style.display = "block";
+      });
+      document.getElementById("btn-install-pwa").onclick = async () => {
+        if (!deferredInstall) return;
+        deferredInstall.prompt();
+        await deferredInstall.userChoice;
+        deferredInstall = null;
+        document.getElementById("btn-install-pwa").style.display = "none";
+      };
+
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("/sw.js").catch(() => {});
+      }
 
       document.getElementById("btn-login-supervisor").onclick = async () => {
         msgEl.style.display = "none";

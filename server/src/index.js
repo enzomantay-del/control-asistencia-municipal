@@ -38,7 +38,10 @@ app.get("/api/public/info", (req, res) => {
     empleado_url: portal,
     titulo: "Sistema de asistencia",
     mensaje_whatsapp:
-      "Sistema de asistencia municipal — para marcar entrada y salida, abrí este enlace en el celular, elegí «Personal» e ingresá con tu legajo y PIN (cada uno el suyo):\n" +
+      "Sistema de asistencia municipal — para marcar entrada y salida:\n" +
+      "1) Abrí este enlace en el celular.\n" +
+      "2) Chrome → menú ⋮ → «Instalar aplicación» o «Agregar a pantalla de inicio» (ícono «Asistencia»).\n" +
+      "3) Entrá siempre por ese ícono, elegí «Personal» y usá tu legajo y PIN (cada uno el suyo).\n" +
       portal,
   });
 });
@@ -195,15 +198,9 @@ app.post("/api/empleado/login", (req, res) => {
     });
   }
 
-  if (emp.dispositivo_id && emp.dispositivo_id !== dispositivoId) {
-    registrarFallo(emp.legajo, "celular_distinto", dispositivoId);
-    return res.status(403).json({
-      detail:
-        "Tu legajo está vinculado a otro celular. Si cambiaste de teléfono, pedí al supervisor que toque «Liberar celular» en tu ficha.",
-    });
-  }
-
-  if (!emp.dispositivo_id) {
+  /* Mismo legajo + PIN correcto: actualizar vínculo al navegador actual (ícono en pantalla, etc.).
+     Sigue bloqueado que OTRO legajo use este mismo dispositivo_id (ocupado arriba). */
+  if (!emp.dispositivo_id || emp.dispositivo_id !== dispositivoId) {
     store.updateEmpleado(emp.id, { dispositivo_id: dispositivoId });
     emp.dispositivo_id = dispositivoId;
   }
@@ -256,9 +253,16 @@ app.post("/api/empleado/marcar", authEmpleado, (req, res) => {
   const emp = req.empleado;
   const { tipo, lat, lng, precision_metros: precision, dispositivo_id: dispositivoId } = req.body || {};
 
-  if (emp.dispositivo_id && dispositivoId && emp.dispositivo_id !== dispositivoId) {
-    registrarFallo(emp.legajo, "marcar_celular_distinto", dispositivoId);
-    return res.status(403).json({ detail: "Este celular no coincide con el registrado para tu legajo." });
+  if (dispositivoId && emp.dispositivo_id !== dispositivoId) {
+    const otro = store.findEmpleadoPorDispositivo(dispositivoId, emp.id);
+    if (otro) {
+      registrarFallo(emp.legajo, "marcar_celular_otro_legajo", otro.legajo);
+      return res.status(403).json({
+        detail: `Este celular está en uso por el legajo ${otro.legajo}. No se puede marcar por otra persona.`,
+      });
+    }
+    store.updateEmpleado(emp.id, { dispositivo_id: dispositivoId });
+    emp.dispositivo_id = dispositivoId;
   }
   const resuelto = resolverLugarPorGps(emp, store, lat, lng, precision);
   if (!resuelto.ok) {
@@ -667,6 +671,12 @@ app.get("/shared/logo-municipalidad.png", (_req, res) => {
   res.sendFile(join(WEB, "shared", "logo-municipalidad.png"));
 });
 
+app.get("/manifest.webmanifest", (_req, res) => {
+  res.sendFile(join(WEB, "manifest.webmanifest"));
+});
+app.get("/sw.js", (_req, res) => {
+  res.type("application/javascript").sendFile(join(WEB, "sw.js"));
+});
 app.use("/shared", express.static(join(WEB, "shared")));
 app.use("/empleado", express.static(join(WEB, "empleado"), { index: "index.html" }));
 app.use("/encargados", express.static(join(WEB, "encargados"), { index: "index.html" }));
