@@ -134,36 +134,49 @@ function seedDemo() {
   saveSync();
 }
 
+function withTimeout(promise, ms, label) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      setTimeout(() => reject(new Error(`${label} (${ms}ms)`)), ms);
+    }),
+  ]);
+}
+
+async function bootstrapPostgres(dbUrl) {
+  pg = createPostgresPersistence(dbUrl);
+  const fromPg = await pg.load();
+  if (fromPg && !emptyState(fromPg)) {
+    state = { ...empty(), ...fromPg };
+    migrate();
+    saveToFile();
+    console.log("[store] Datos cargados desde Postgres.");
+    return;
+  }
+  const fromFile = loadFromFile();
+  if (fromFile && !emptyState(fromFile)) {
+    state = fromFile;
+    migrate();
+    await pg.save(state);
+    console.log("[store] Datos importados del archivo local a Postgres.");
+    return;
+  }
+  if (fromPg) {
+    state = { ...empty(), ...fromPg };
+    migrate();
+    return;
+  }
+  seedDemo();
+  await pg.save(state);
+  console.log("[store] Base nueva en Postgres (demo).");
+}
+
 export async function initStore() {
   const dbUrl = process.env.DATABASE_URL?.trim();
   if (dbUrl) {
-    pg = createPostgresPersistence(dbUrl);
     persistenceKind = "postgres";
     try {
-      const fromPg = await pg.load();
-      if (fromPg && !emptyState(fromPg)) {
-        state = { ...empty(), ...fromPg };
-        migrate();
-        saveToFile();
-        console.log("[store] Datos cargados desde Postgres.");
-        return;
-      }
-      const fromFile = loadFromFile();
-      if (fromFile && !emptyState(fromFile)) {
-        state = fromFile;
-        migrate();
-        await pg.save(state);
-        console.log("[store] Datos importados del archivo local a Postgres.");
-        return;
-      }
-      if (fromPg) {
-        state = { ...empty(), ...fromPg };
-        migrate();
-        return;
-      }
-      seedDemo();
-      await pg.save(state);
-      console.log("[store] Base nueva en Postgres (demo).");
+      await withTimeout(bootstrapPostgres(dbUrl), 12_000, "Conexión Postgres");
       return;
     } catch (err) {
       console.error("[store] Postgres no disponible, usando archivo local:", err.message);

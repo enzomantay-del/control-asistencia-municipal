@@ -673,7 +673,15 @@ app.use("/encargados", express.static(join(WEB, "encargados"), { index: "index.h
 app.use("/admin", express.static(join(WEB, "admin"), { index: "index.html" }));
 app.get("/", (_req, res) => res.sendFile(join(WEB, "index.html")));
 
-await initStore();
+process.on("unhandledRejection", (err) => {
+  console.error("[unhandledRejection]", err);
+});
+
+try {
+  await initStore();
+} catch (err) {
+  console.error("[store] Error al iniciar datos:", err);
+}
 const pinfo = persistenceInfo();
 console.log(`[store] Persistencia: ${pinfo.kind}`);
 

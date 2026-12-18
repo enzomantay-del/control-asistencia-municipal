@@ -11,6 +11,9 @@ CREATE TABLE IF NOT EXISTS asistencia_state (
 export function createPostgresPersistence(connectionString) {
   const pool = new pg.Pool({
     connectionString,
+    max: 4,
+    connectionTimeoutMillis: 8_000,
+    idleTimeoutMillis: 30_000,
     ssl: connectionString.includes("localhost")
       ? undefined
       : { rejectUnauthorized: false },
