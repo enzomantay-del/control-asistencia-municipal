@@ -116,22 +116,6 @@ function authEncargado(req, res, next) {
     if (data.role !== "encargado") return res.status(403).json({ detail: "No autorizado" });
     const enc = store.findEncargado(Number(data.sub));
     if (!enc || !enc.activo) return res.status(401).json({ detail: "Encargado inactivo" });
-    const modoSupervisor = esSesionSupervisor(req);
-    const dispositivoId = dispositivoIdHeader(req);
-    if (enc.dispositivo_id && !modoSupervisor) {
-      if (!dispositivoId) {
-        return res.status(403).json({
-          detail: "No se detectó el celular. Cerrá la pestaña, volvé a entrar desde el inicio.",
-        });
-      }
-      if (enc.dispositivo_id !== dispositivoId) {
-        registrarFallo(null, "encargado_celular_distinto", enc.usuario);
-        return res.status(403).json({
-          detail:
-            "Este celular no coincide con el registrado para esta cuenta de encargado. Pedí al supervisor «Liberar celular» en tu ficha.",
-        });
-      }
-    }
     req.encargado = enc;
     next();
   } catch {
@@ -542,22 +526,10 @@ app.post("/api/encargado/login", (req, res) => {
     if (ocupado) {
       registrarFallo(enc.usuario, "encargado_celular_de_otro", ocupado.etiqueta);
       return res.status(403).json({
-        detail: `Este celular ya está registrado para ${ocupado.etiqueta}. Un celular, un encargado/a.`,
+        detail: `En este celular ya hay otra sesión de ${ocupado.etiqueta}. Salí de esa cuenta o pedí «Liberar celular» en el panel supervisor.`,
       });
     }
-
-    if (enc.dispositivo_id && enc.dispositivo_id !== dispositivoId) {
-      registrarFallo(enc.usuario, "encargado_celular_distinto", dispositivoId);
-      return res.status(403).json({
-        detail:
-          "Tu usuario de encargado está vinculado a otro celular. Pedí al supervisor «Liberar celular» en tu ficha.",
-      });
-    }
-
-    if (!enc.dispositivo_id) {
-      store.updateEncargado(enc.id, { dispositivo_id: dispositivoId });
-      enc.dispositivo_id = dispositivoId;
-    }
+    store.updateEncargado(enc.id, { dispositivo_id: dispositivoId });
   }
 
   const token = jwt.sign(
@@ -566,6 +538,11 @@ app.post("/api/encargado/login", (req, res) => {
     { expiresIn: "8h" }
   );
   res.json({ token, encargado: { nombre: enc.nombre, usuario: enc.usuario } });
+});
+
+app.post("/api/encargado/logout", authEncargado, (req, res) => {
+  store.updateEncargado(req.encargado.id, { dispositivo_id: null });
+  res.json({ ok: true });
 });
 
 app.get("/api/encargado/hoy", authEncargado, (req, res) => {

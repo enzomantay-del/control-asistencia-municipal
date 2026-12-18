@@ -24,8 +24,8 @@
       <p class="page-role">Sistema de asistencia</p>
       <h1>Panel encargado/a de área</h1>
       <p class="sub">
-        Consulta de asistencia de su personal (solo lectura). <strong>Un celular, un encargado/a</strong>: este equipo queda
-        vinculado a tu usuario la primera vez que entrás.
+        Consulta de asistencia de su personal (solo lectura). Podés entrar desde la PC o el celular con el mismo usuario.
+        En un mismo <strong>celular</strong>, solo un encargado/a a la vez; al salir liberás el equipo para otro usuario.
       </p>
 
       <section id="panel">
@@ -107,7 +107,10 @@
       }
 
       document.getElementById("btn-refresh").onclick = () => loadAll();
-      document.getElementById("btn-logout").onclick = () => {
+      document.getElementById("btn-logout").onclick = async () => {
+        try {
+          await api("/api/encargado/logout", { method: "POST", headers: authHeaders("encargado") });
+        } catch (_) {}
         clearToken("encargado");
         localStorage.removeItem("asist_enc_nombre");
         location.href = "/";
