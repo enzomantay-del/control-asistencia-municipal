@@ -56,11 +56,74 @@
           </div>
         </div>
 
+        <div class="card" id="card-ausencias">
+          <h2 style="font-size: 1.05rem; margin-top: 0">Vacaciones y licencias (etapa 2)</h2>
+          <p class="sub">
+            El encargado/a puede proponer fechas; vos aprobás o rechazás. Los días aprobados no cuentan como falta en los
+            reportes y el personal no necesita marcar esos días.
+          </p>
+          <h3 style="font-size: 0.95rem">Solicitudes pendientes</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Legajo</th>
+                  <th>Tipo</th>
+                  <th>Desde</th>
+                  <th>Hasta</th>
+                  <th>Nota</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="tbl-aus-pend"></tbody>
+            </table>
+          </div>
+          <h3 style="font-size: 0.95rem; margin-top: 1rem">Registrar / cargar ausencia</h3>
+          <div class="row" style="flex-wrap: wrap">
+            <label
+              >Personal<br /><select id="aus-emp" style="min-width: 10rem"></select
+            ></label>
+            <label
+              >Tipo<br /><select id="aus-tipo">
+                <option value="vacaciones">Vacaciones</option>
+                <option value="licencia_medica">Licencia médica</option>
+                <option value="licencia">Licencia</option>
+                <option value="otro">Otro</option>
+              </select></label
+            >
+            <label>Desde<br /><input id="aus-desde" type="date" /></label>
+            <label>Hasta<br /><input id="aus-hasta" type="date" /></label>
+          </div>
+          <label>Nota (opcional)</label>
+          <input id="aus-nota" placeholder="Observaciones" />
+          <div class="row" style="margin-top: 0.5rem">
+            <button type="button" id="btn-aus-save">Guardar pendiente</button>
+            <button type="button" id="btn-aus-save-ok" class="secondary">Guardar y aprobar ya</button>
+          </div>
+          <h3 style="font-size: 0.95rem; margin-top: 1rem">Últimas ausencias</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Estado</th>
+                  <th>Legajo</th>
+                  <th>Tipo</th>
+                  <th>Desde</th>
+                  <th>Hasta</th>
+                  <th>Quién cargó</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="tbl-aus-all"></tbody>
+            </table>
+          </div>
+        </div>
+
         <div class="card" id="card-rrhh">
           <h2 style="font-size: 1.05rem; margin-top: 0">Reportes RRHH (etapa 1)</h2>
           <p class="sub">
-            Rankings y horas según las marcaciones reales. Horario esperado configurable; sábados, domingos y feriados
-            no cuentan como laborables.
+            Rankings y horas según las marcaciones reales. Días con vacaciones/licencia <strong>aprobadas</strong> no son
+            falta. Sábados, domingos y feriados no cuentan como laborables.
           </p>
           <div class="row" style="flex-wrap: wrap; align-items: flex-end; gap: 0.5rem">
             <label style="min-width: 7rem"
@@ -114,7 +177,8 @@
                   <th>Legajo</th>
                   <th>Nombre</th>
                   <th>% asist.</th>
-                  <th>Faltas</th>
+                  <th>Faltas injust.</th>
+                  <th>Días justif.</th>
                 </tr>
               </thead>
               <tbody id="tbl-rank-asist"></tbody>
@@ -367,8 +431,23 @@
       const fmt = fmtDateTime;
 
       function badge(est) {
-        const map = { ok: ["ok", "Completo"], en_turno: ["warn", "En turno"], ausente: ["bad", "Sin entrada"] };
+        const map = {
+          ok: ["ok", "Completo"],
+          en_turno: ["warn", "En turno"],
+          ausente: ["bad", "Sin entrada"],
+          ausencia_justificada: ["ok", "Ausencia justificada"],
+        };
         const [c, l] = map[est] || ["bad", est];
+        return `<span class="badge ${c}">${l}</span>`;
+      }
+
+      function badgeAusencia(est) {
+        const m = {
+          pendiente: ["warn", "Pendiente"],
+          aprobada: ["ok", "Aprobada"],
+          rechazada: ["bad", "Rechazada"],
+        };
+        const [c, l] = m[est] || ["bad", est];
         return `<span class="badge ${c}">${l}</span>`;
       }
 
@@ -415,7 +494,8 @@
           .map(
             (r, i) => `<tr>
             <td>${i + 1}</td><td>${r.legajo}</td><td>${r.nombre}</td>
-            <td>${r.pct_asistencia}%</td><td>${r.faltas_sin_marca}</td></tr>`
+            <td>${r.pct_asistencia}%</td><td>${r.faltas_sin_marca}</td>
+            <td>${r.dias_justificados ?? 0}</td></tr>`
           )
           .join("");
         const horas = [...rep.filas].sort((a, b) => b.horas_trabajadas - a.horas_trabajadas);
@@ -439,6 +519,123 @@
           btn.disabled = false;
         }
       };
+
+      function fillAusEmpSelect() {
+        const sel = document.getElementById("aus-emp");
+        if (!sel) return;
+        const emps = cacheEmpleados.filter((e) => e.activo);
+        sel.innerHTML = emps
+          .map((e) => `<option value="${e.id}">${e.legajo} — ${e.nombre}</option>`)
+          .join("");
+      }
+
+      async function loadAusencias() {
+        const h = authHeaders("admin");
+        const [pend, todas] = await Promise.all([
+          api("/api/admin/ausencias?estado=pendiente", { headers: h }),
+          api("/api/admin/ausencias", { headers: h }),
+        ]);
+        document.getElementById("tbl-aus-pend").innerHTML = pend.length
+          ? pend
+              .map(
+                (a) => `<tr>
+              <td>${a.legajo}</td><td>${a.tipo_etiqueta}</td>
+              <td>${a.desde}</td><td>${a.hasta}</td><td>${a.nota || "—"}</td>
+              <td>
+                <button type="button" class="secondary btn-aus-ok" data-id="${a.id}" style="width:auto;padding:0.25rem 0.5rem;font-size:0.75rem">Aprobar</button>
+                <button type="button" class="secondary btn-aus-no" data-id="${a.id}" style="width:auto;padding:0.25rem 0.5rem;font-size:0.75rem">Rechazar</button>
+              </td></tr>`
+              )
+              .join("")
+          : `<tr><td colspan="6" class="sub">No hay solicitudes pendientes.</td></tr>`;
+        document.getElementById("tbl-aus-all").innerHTML = todas
+          .slice(0, 50)
+          .map(
+            (a) => `<tr>
+            <td>${badgeAusencia(a.estado)}</td>
+            <td>${a.legajo}</td><td>${a.tipo_etiqueta}</td>
+            <td>${a.desde}</td><td>${a.hasta}</td><td>${a.creado_por || "—"}</td>
+            <td><button type="button" class="secondary btn-aus-del" data-id="${a.id}" style="width:auto;padding:0.25rem 0.5rem;font-size:0.75rem">Eliminar</button></td>
+            </tr>`
+          )
+          .join("");
+      }
+
+      async function guardarAusencia(aprobar) {
+        const btn = aprobar ? document.getElementById("btn-aus-save-ok") : document.getElementById("btn-aus-save");
+        const body = {
+          empleado_id: Number(document.getElementById("aus-emp").value),
+          tipo: document.getElementById("aus-tipo").value,
+          desde: document.getElementById("aus-desde").value,
+          hasta: document.getElementById("aus-hasta").value,
+          nota: document.getElementById("aus-nota").value,
+          aprobar: !!aprobar,
+        };
+        await api("/api/admin/ausencias", {
+          method: "POST",
+          headers: authHeaders("admin"),
+          body: JSON.stringify(body),
+        });
+        document.getElementById("aus-nota").value = "";
+        flashNear(btn, aprobar ? "Ausencia aprobada." : "Solicitud guardada.", "ok", 1500);
+        await Promise.all([loadAusencias(), loadReportes()]);
+      }
+
+      document.getElementById("btn-aus-save").onclick = async () => {
+        try {
+          await guardarAusencia(false);
+        } catch (e) {
+          flashNear(document.getElementById("btn-aus-save"), e.message, "err", 3500);
+        }
+      };
+      document.getElementById("btn-aus-save-ok").onclick = async () => {
+        try {
+          await guardarAusencia(true);
+        } catch (e) {
+          flashNear(document.getElementById("btn-aus-save-ok"), e.message, "err", 3500);
+        }
+      };
+
+      document.getElementById("tbl-aus-pend").addEventListener("click", async (ev) => {
+        const ok = ev.target.closest(".btn-aus-ok");
+        const no = ev.target.closest(".btn-aus-no");
+        const id = ok?.dataset.id || no?.dataset.id;
+        if (!id) return;
+        const h = authHeaders("admin");
+        try {
+          if (ok) {
+            await api(`/api/admin/ausencias/${id}`, {
+              method: "PATCH",
+              headers: h,
+              body: JSON.stringify({ estado: "aprobada" }),
+            });
+          } else {
+            const motivo = window.prompt("Motivo del rechazo (opcional):") || "";
+            await api(`/api/admin/ausencias/${id}`, {
+              method: "PATCH",
+              headers: h,
+              body: JSON.stringify({ estado: "rechazada", motivo_rechazo: motivo }),
+            });
+          }
+          await Promise.all([loadAusencias(), loadReportes(), loadAll()]);
+        } catch (e) {
+          alert(e.message);
+        }
+      });
+
+      document.getElementById("tbl-aus-all").addEventListener("click", async (ev) => {
+        const del = ev.target.closest(".btn-aus-del");
+        if (!del || !window.confirm("¿Eliminar este registro de ausencia?")) return;
+        try {
+          await api(`/api/admin/ausencias/${del.dataset.id}`, {
+            method: "DELETE",
+            headers: authHeaders("admin"),
+          });
+          await Promise.all([loadAusencias(), loadReportes()]);
+        } catch (e) {
+          alert(e.message);
+        }
+      });
 
       document.getElementById("btn-rrhh-save").onclick = async () => {
         const btn = document.getElementById("btn-rrhh-save");
@@ -532,9 +729,11 @@
             <td>${r.legajo}</td><td>${r.nombre}</td>
             <td>${fmt(r.entrada)}</td><td>${fmt(r.salida)}</td>
             <td>${r.lugar_entrada || "—"}</td>
-            <td>${badge(r.estado)}</td></tr>`
+            <td>${badge(r.estado)}${r.ausencia_tipo ? `<br/><span class="sub">${r.ausencia_tipo}</span>` : ""}</td></tr>`
           )
           .join("");
+
+        fillAusEmpSelect();
 
         document.getElementById("lugares-list").innerHTML = lugares
           .map((l) => {
@@ -1002,7 +1201,7 @@
 
       loadPersistInfo();
       loadShareInfo()
-        .then(() => Promise.all([loadAll(), loadRrhhConfig(), loadReportes()]))
+        .then(() => Promise.all([loadAll(), loadRrhhConfig(), loadReportes(), loadAusencias()]))
         .catch(() => {
           clearToken("admin");
           location.href = "/?perfil=supervisor";

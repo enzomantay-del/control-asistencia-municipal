@@ -36,6 +36,48 @@
         </div>
 
         <div class="card">
+          <h2 style="font-size: 1.05rem; margin-top: 0">Vacaciones y licencias</h2>
+          <p class="sub">
+            Proponé fechas de vacaciones o licencia para tu personal. El supervisor debe aprobarlas para que cuenten en el
+            sistema.
+          </p>
+          <div class="row" style="flex-wrap: wrap">
+            <label
+              >Agente<br /><select id="aus-emp" style="min-width: 10rem"></select
+            ></label>
+            <label
+              >Tipo<br /><select id="aus-tipo">
+                <option value="vacaciones">Vacaciones</option>
+                <option value="licencia_medica">Licencia médica</option>
+                <option value="licencia">Licencia</option>
+                <option value="otro">Otro</option>
+              </select></label
+            >
+            <label>Desde<br /><input id="aus-desde" type="date" /></label>
+            <label>Hasta<br /><input id="aus-hasta" type="date" /></label>
+          </div>
+          <label>Nota (opcional)</label>
+          <input id="aus-nota" placeholder="Ej. período solicitado" />
+          <button type="button" id="btn-aus-send" style="margin-top: 0.5rem">Enviar al supervisor</button>
+          <h3 style="font-size: 0.95rem; margin-top: 1rem">Solicitudes de tu equipo</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Estado</th>
+                  <th>Legajo</th>
+                  <th>Tipo</th>
+                  <th>Desde</th>
+                  <th>Hasta</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="tbl-aus"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
           <h2 style="font-size: 1.05rem; margin-top: 0">Hoy</h2>
           <div class="table-wrap">
           <table>
@@ -77,10 +119,78 @@
       import { api, authHeaders, clearToken } from "/shared/api.js";
       import { fmtDateTime as fmt } from "/shared/datetime.js?v=1";
       const badge = (est) => {
-        const m = { ok: ["ok", "Completo"], en_turno: ["warn", "En turno"], ausente: ["bad", "Sin entrada"] };
+        const m = {
+          ok: ["ok", "Completo"],
+          en_turno: ["warn", "En turno"],
+          ausente: ["bad", "Sin entrada"],
+          ausencia_justificada: ["ok", "Ausencia justificada"],
+        };
         const [c, l] = m[est] || ["bad", est];
         return `<span class="badge ${c}">${l}</span>`;
       };
+
+      const badgeAus = (est) => {
+        const m = { pendiente: ["warn", "Pendiente"], aprobada: ["ok", "Aprobada"], rechazada: ["bad", "Rechazada"] };
+        const [c, l] = m[est] || ["bad", est];
+        return `<span class="badge ${c}">${l}</span>`;
+      };
+
+      async function loadAusencias() {
+        const h = authHeaders("encargado");
+        const [emps, aus] = await Promise.all([
+          api("/api/encargado/empleados", { headers: h }),
+          api("/api/encargado/ausencias", { headers: h }),
+        ]);
+        document.getElementById("aus-emp").innerHTML = emps
+          .map((e) => `<option value="${e.id}">${e.legajo} — ${e.nombre}</option>`)
+          .join("");
+        document.getElementById("tbl-aus").innerHTML = aus
+          .map(
+            (a) => `<tr>
+            <td>${badgeAus(a.estado)}</td>
+            <td>${a.legajo}</td><td>${a.tipo_etiqueta}</td>
+            <td>${a.desde}</td><td>${a.hasta}</td>
+            <td>${a.estado === "pendiente" ? `<button type="button" class="secondary btn-aus-cancel" data-id="${a.id}" style="width:auto;padding:0.2rem 0.45rem;font-size:0.75rem">Cancelar</button>` : "—"}</td>
+            </tr>`
+          )
+          .join("");
+      }
+
+      document.getElementById("btn-aus-send").onclick = async () => {
+        const btn = document.getElementById("btn-aus-send");
+        try {
+          await api("/api/encargado/ausencias", {
+            method: "POST",
+            headers: authHeaders("encargado"),
+            body: JSON.stringify({
+              empleado_id: Number(document.getElementById("aus-emp").value),
+              tipo: document.getElementById("aus-tipo").value,
+              desde: document.getElementById("aus-desde").value,
+              hasta: document.getElementById("aus-hasta").value,
+              nota: document.getElementById("aus-nota").value,
+            }),
+          });
+          document.getElementById("aus-nota").value = "";
+          alert("Enviado. El supervisor debe aprobarlo.");
+          await loadAusencias();
+        } catch (e) {
+          alert(e.message);
+        }
+      };
+
+      document.getElementById("tbl-aus").addEventListener("click", async (ev) => {
+        const c = ev.target.closest(".btn-aus-cancel");
+        if (!c || !confirm("¿Cancelar esta solicitud?")) return;
+        try {
+          await api(`/api/encargado/ausencias/${c.dataset.id}`, {
+            method: "DELETE",
+            headers: authHeaders("encargado"),
+          });
+          await loadAusencias();
+        } catch (e) {
+          alert(e.message);
+        }
+      });
 
       async function loadAll() {
         const [hoy, marc] = await Promise.all([
@@ -93,7 +203,7 @@
           <td>${r.legajo}</td><td>${r.nombre}</td>
           <td>${fmt(r.entrada)}</td><td>${fmt(r.salida)}</td>
           <td>${r.lugar_entrada || "—"}</td>
-          <td>${badge(r.estado)}</td></tr>`
+          <td>${badge(r.estado)}${r.ausencia_tipo ? `<br/><span class="sub">${r.ausencia_tipo}</span>` : ""}</td></tr>`
           )
           .join("");
         document.getElementById("tbl-marc").innerHTML = marc
@@ -106,7 +216,7 @@
           .join("");
       }
 
-      document.getElementById("btn-refresh").onclick = () => loadAll();
+      document.getElementById("btn-refresh").onclick = () => Promise.all([loadAll(), loadAusencias()]);
       document.getElementById("btn-logout").onclick = async () => {
         try {
           await api("/api/encargado/logout", { method: "POST", headers: authHeaders("encargado") });
@@ -118,7 +228,7 @@
 
       const nom = localStorage.getItem("asist_enc_nombre");
       if (nom) document.getElementById("enc-nombre").textContent = nom;
-      loadAll().catch(() => {
+      Promise.all([loadAll(), loadAusencias()]).catch(() => {
         clearToken("encargado");
         localStorage.removeItem("asist_enc_nombre");
         location.href = "/?perfil=encargado";

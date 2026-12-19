@@ -90,16 +90,23 @@
           estado.lugares_nombres?.join(" · ") || loginData.lugar || loginData.lugares?.join(" · ") || "";
         document.getElementById("emp-lugar").textContent = lugarNom ? `Lugares: ${lugarNom}` : "";
         document.getElementById("lugar-nombre-inline").textContent = lugarNom || "tus lugares asignados";
-        const sig = estado.siguiente === "entrada" ? "Entrada" : "Salida";
-        document.getElementById("estado-turno").textContent = `Próxima acción: ${sig}`;
-        document.getElementById("btn-marcar").textContent = `Marcar ${sig.toLowerCase()}`;
+        if (estado.ausencia) {
+          document.getElementById("estado-turno").textContent =
+            `Hoy tenés ${estado.ausencia.etiqueta} registrada (hasta ${estado.ausencia.hasta}). No hace falta marcar.`;
+          document.getElementById("btn-marcar").textContent = "Sin marcación";
+        } else {
+          const sig = estado.siguiente === "entrada" ? "Entrada" : "Salida";
+          document.getElementById("estado-turno").textContent = `Próxima acción: ${sig}`;
+          document.getElementById("btn-marcar").textContent = `Marcar ${sig.toLowerCase()}`;
+        }
         updateMarcar();
       }
 
       function updateMarcar() {
         const btn = document.getElementById("btn-marcar");
         const gpsOk = pos && pos.coords;
-        btn.disabled = !(gpsOk && estado);
+        const enAusencia = !!estado?.ausencia;
+        btn.disabled = enAusencia || !(gpsOk && estado);
       }
 
       function onPosition(p) {

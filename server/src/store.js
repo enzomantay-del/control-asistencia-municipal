@@ -29,7 +29,15 @@ const empty = () => ({
   parametros_rrhh: defaultParametrosRrhh(),
   horarios_sector: {},
   feriados: [],
-  seq: { lugares: 1, empleados: 1, encargados: 1, marcaciones: 1, intentos_fallidos: 1 },
+  ausencias: [],
+  seq: {
+    lugares: 1,
+    empleados: 1,
+    encargados: 1,
+    marcaciones: 1,
+    intentos_fallidos: 1,
+    ausencias: 1,
+  },
 });
 
 let state = empty();
@@ -99,6 +107,14 @@ function migrate() {
   }
   if (!Array.isArray(state.feriados)) {
     state.feriados = [];
+    dirty = true;
+  }
+  if (!Array.isArray(state.ausencias)) {
+    state.ausencias = [];
+    dirty = true;
+  }
+  if (!state.seq.ausencias) {
+    state.seq.ausencias = 1;
     dirty = true;
   }
   if (dirty) saveSync();
@@ -335,6 +351,12 @@ export const store = {
   get intentos_fallidos() {
     return state.intentos_fallidos;
   },
+  get ausencias() {
+    return state.ausencias;
+  },
+  findAusencia(id) {
+    return state.ausencias.find((a) => a.id === id);
+  },
   findEmpleadoByLegajo(legajo) {
     return state.empleados.find((e) => e.legajo === legajo);
   },
@@ -450,6 +472,34 @@ export const store = {
     });
     if (state.intentos_fallidos.length > 200) state.intentos_fallidos.length = 200;
     saveSync();
+  },
+  addAusencia(row) {
+    const id = nextId("ausencias");
+    const rec = {
+      id,
+      estado: row.estado || "pendiente",
+      nota: row.nota || "",
+      motivo_rechazo: "",
+      creado_en: new Date().toISOString(),
+      revisado_en: null,
+      ...row,
+    };
+    state.ausencias.push(rec);
+    saveSync();
+    return rec;
+  },
+  updateAusencia(id, patch) {
+    const i = state.ausencias.findIndex((a) => a.id === id);
+    if (i < 0) return null;
+    state.ausencias[i] = { ...state.ausencias[i], ...patch };
+    saveSync();
+    return state.ausencias[i];
+  },
+  deleteAusencia(id) {
+    const antes = state.ausencias.length;
+    state.ausencias = state.ausencias.filter((a) => a.id !== id);
+    if (state.ausencias.length !== antes) saveSync();
+    return antes !== state.ausencias.length;
   },
 };
 

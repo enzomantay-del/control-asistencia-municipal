@@ -1,3 +1,5 @@
+import { diasAusenciaAprobada } from "./ausencias.js";
+
 const TZ = "America/Argentina/Cordoba";
 
 function fechaLocal(d) {
@@ -99,14 +101,20 @@ export function generarReporteRrhh(data, { desde, hasta, sector = null }) {
   for (const emp of empleados) {
     const esperado = horarioEsperado(emp, parametros, horariosSector);
     const porDia = marcacionesPorDia(data.marcaciones || [], emp.id, desdeYmd, hastaYmd);
+    const diasJust = diasAusenciaAprobada(data.ausencias || [], emp.id, desdeYmd, hastaYmd);
 
     let diasConEntrada = 0;
     let diasPuntuales = 0;
     let diasTarde = 0;
     let minutosTotales = 0;
     let faltas = 0;
+    let diasJustificados = 0;
 
     for (const dia of laborables) {
+      if (diasJust.has(dia) && !porDia.get(dia)?.entrada) {
+        diasJustificados += 1;
+        continue;
+      }
       const par = porDia.get(dia);
       if (!par?.entrada) {
         faltas += 1;
@@ -121,6 +129,7 @@ export function generarReporteRrhh(data, { desde, hasta, sector = null }) {
     }
 
     const diasLab = laborables.length || 1;
+    const diasCuentaAsist = diasConEntrada + diasJustificados;
     filas.push({
       empleado_id: emp.id,
       legajo: emp.legajo,
@@ -128,11 +137,12 @@ export function generarReporteRrhh(data, { desde, hasta, sector = null }) {
       sector: emp.sector || "",
       dias_laborables: laborables.length,
       dias_con_entrada: diasConEntrada,
+      dias_justificados: diasJustificados,
       faltas_sin_marca: faltas,
       llegadas_tarde: diasTarde,
       dias_puntuales: diasPuntuales,
       pct_puntualidad: diasConEntrada ? Math.round((100 * diasPuntuales) / diasConEntrada) : null,
-      pct_asistencia: Math.round((100 * diasConEntrada) / diasLab),
+      pct_asistencia: Math.round((100 * diasCuentaAsist) / diasLab),
       horas_trabajadas: Math.round((minutosTotales / 60) * 10) / 10,
       minutos_trabajados: minutosTotales,
     });

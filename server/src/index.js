@@ -23,6 +23,17 @@ import {
   setFeriados,
 } from "./db.js";
 import { generarReporteRrhh, rangoMesActual, rangoSemanaActual } from "./reportes.js";
+import {
+  TIPOS_AUSENCIA,
+  ausenciaActivaEnFecha,
+  ausenciaPublica,
+  validarNuevaAusencia,
+  normalizarFechaYmd,
+  rangosSolapan,
+  fechaLocalHoy,
+  fechaLocalDeIso,
+  etiquetaTipo,
+} from "./ausencias.js";
 import { lugarIdsDeEmpleado, nombresLugaresEmpleado, resolverLugarPorGps } from "./empleadoLugares.js";
 import { SECTORES, normalizarSector, sectorValido } from "./sectors.js";
 
@@ -144,18 +155,20 @@ function authEncargado(req, res, next) {
 }
 
 function resumenHoyParaEmpleados(empleados) {
-  const inicioIso = new Date().toISOString().slice(0, 10);
+  const hoyLocal = fechaLocalHoy();
   return empleados.map((e) => {
     const marc = store.marcaciones
-      .filter((m) => m.empleado_id === e.id && m.registrado_en.slice(0, 10) >= inicioIso)
+      .filter((m) => m.empleado_id === e.id && fechaLocalDeIso(m.registrado_en) === hoyLocal)
       .sort((a, b) => a.registrado_en.localeCompare(b.registrado_en));
     const entrada = marc.find((m) => m.tipo === "entrada");
     const salida = [...marc].reverse().find((m) => m.tipo === "salida");
     const ultimaEntrada = entrada
       ? store.findLugar(entrada.lugar_id)?.nombre || null
       : null;
+    const aus = ausenciaActivaEnFecha(store.ausencias, e.id, hoyLocal);
     let estado = "ausente";
-    if (entrada && salida) estado = "ok";
+    if (aus) estado = "ausencia_justificada";
+    else if (entrada && salida) estado = "ok";
     else if (entrada) estado = "en_turno";
     return {
       legajo: e.legajo,
@@ -165,8 +178,23 @@ function resumenHoyParaEmpleados(empleados) {
       salida: salida?.registrado_en || null,
       lugar_entrada: ultimaEntrada,
       estado,
+      ausencia_tipo: aus ? etiquetaTipo(aus.tipo) : null,
     };
   });
+}
+
+function solapaAusenciaAprobada(empleadoId, desde, hasta, exceptId = null) {
+  return store.ausencias.some(
+    (a) =>
+      a.empleado_id === empleadoId &&
+      a.estado === "aprobada" &&
+      a.id !== exceptId &&
+      rangosSolapan(desde, hasta, a.desde, a.hasta)
+  );
+}
+
+function mapAusenciasPublicas(rows) {
+  return rows.map((a) => ausenciaPublica(a, store.empleados, store.encargados));
 }
 
 function lugarPublico(l) {
@@ -253,9 +281,10 @@ app.post("/api/admin/login", (req, res) => {
 app.get("/api/empleado/estado", authEmpleado, (req, res) => {
   const emp = req.empleado;
   const ultima = store.ultimaMarcacion(emp.id);
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = fechaLocalHoy();
   let siguiente = "entrada";
-  if (ultima?.tipo === "entrada" && ultima.registrado_en.slice(0, 10) === hoy) siguiente = "salida";
+  if (ultima?.tipo === "entrada" && fechaLocalDeIso(ultima.registrado_en) === hoy) siguiente = "salida";
+  const aus = ausenciaActivaEnFecha(store.ausencias, emp.id, hoy);
   const lugares = lugarIdsDeEmpleado(emp)
     .map((id) => store.findLugar(id))
     .filter((l) => l && l.activo)
@@ -266,12 +295,23 @@ app.get("/api/empleado/estado", authEmpleado, (req, res) => {
     siguiente,
     lugares,
     lugares_nombres: lugares.map((l) => l.nombre),
+    ausencia: aus
+      ? { tipo: aus.tipo, etiqueta: etiquetaTipo(aus.tipo), hasta: aus.hasta }
+      : null,
   });
 });
 
 app.post("/api/empleado/marcar", authEmpleado, (req, res) => {
   const emp = req.empleado;
   const { tipo, lat, lng, precision_metros: precision, dispositivo_id: dispositivoId } = req.body || {};
+
+  const hoyLocal = fechaLocalHoy();
+  const ausHoy = ausenciaActivaEnFecha(store.ausencias, emp.id, hoyLocal);
+  if (ausHoy) {
+    return res.status(400).json({
+      detail: `Tenés ${etiquetaTipo(ausHoy.tipo)} hasta el ${ausHoy.hasta}. No hace falta marcar asistencia en esas fechas.`,
+    });
+  }
 
   if (dispositivoId && emp.dispositivo_id !== dispositivoId) {
     const otro = store.findEmpleadoPorDispositivo(dispositivoId, emp.id);
@@ -292,17 +332,16 @@ app.post("/api/empleado/marcar", authEmpleado, (req, res) => {
   const lugar = resuelto.lugar;
 
   const ultima = store.ultimaMarcacion(emp.id);
-  const hoy = new Date().toISOString().slice(0, 10);
 
   if (tipo === "entrada") {
-    if (ultima?.tipo === "entrada" && ultima.registrado_en.slice(0, 10) === hoy) {
+    if (ultima?.tipo === "entrada" && fechaLocalDeIso(ultima.registrado_en) === hoyLocal) {
       return res.status(400).json({ detail: "Ya registraste entrada hoy. Marcá salida." });
     }
   } else if (tipo === "salida") {
     if (!ultima || ultima.tipo !== "entrada") {
       return res.status(400).json({ detail: "Primero tenés que marcar entrada" });
     }
-    if (ultima.registrado_en.slice(0, 10) !== hoy) {
+    if (fechaLocalDeIso(ultima.registrado_en) !== hoyLocal) {
       return res.status(400).json({ detail: "No hay entrada abierta para hoy" });
     }
   } else {
@@ -378,6 +417,138 @@ app.get("/api/admin/reportes/resumen", authAdmin, (req, res) => {
   } catch (e) {
     res.status(400).json({ detail: e.message || "No se pudo generar el reporte" });
   }
+});
+
+app.get("/api/admin/ausencias/tipos", authAdmin, (_req, res) => {
+  res.json(TIPOS_AUSENCIA);
+});
+
+app.get("/api/admin/ausencias", authAdmin, (req, res) => {
+  let rows = [...store.ausencias];
+  const estado = String(req.query.estado || "").trim();
+  const empleadoId = req.query.empleado_id ? Number(req.query.empleado_id) : null;
+  if (estado) rows = rows.filter((a) => a.estado === estado);
+  if (empleadoId) rows = rows.filter((a) => a.empleado_id === empleadoId);
+  rows.sort((a, b) => b.creado_en.localeCompare(a.creado_en));
+  res.json(mapAusenciasPublicas(rows.slice(0, 300)));
+});
+
+app.post("/api/admin/ausencias", authAdmin, (req, res) => {
+  const { empleado_id, tipo, desde, hasta, nota, aprobar } = req.body || {};
+  const empId = Number(empleado_id);
+  const err = validarNuevaAusencia({ empleado_id: empId, tipo, desde, hasta });
+  if (err) return res.status(400).json({ detail: err });
+  const emp = store.findEmpleado(empId);
+  if (!emp || !emp.activo) return res.status(400).json({ detail: "Empleado no encontrado" });
+  const d0 = normalizarFechaYmd(desde);
+  const d1 = normalizarFechaYmd(hasta);
+  const estado = aprobar ? "aprobada" : "pendiente";
+  if (estado === "aprobada" && solapaAusenciaAprobada(empId, d0, d1)) {
+    return res.status(400).json({ detail: "Ya hay una ausencia aprobada que solapa esas fechas." });
+  }
+  const rec = store.addAusencia({
+    empleado_id: empId,
+    tipo,
+    desde: d0,
+    hasta: d1,
+    nota: String(nota || "").slice(0, 500),
+    estado,
+    creado_por_rol: "admin",
+    creado_por_id: null,
+    revisado_en: estado === "aprobada" ? new Date().toISOString() : null,
+  });
+  res.status(201).json(ausenciaPublica(rec, store.empleados, store.encargados));
+});
+
+app.patch("/api/admin/ausencias/:id", authAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const a = store.findAusencia(id);
+  if (!a) return res.status(404).json({ detail: "No encontrado" });
+  const { estado, motivo_rechazo, tipo, desde, hasta, nota } = req.body || {};
+  const patch = {};
+  if (tipo && TIPOS_AUSENCIA.includes(tipo)) patch.tipo = tipo;
+  if (nota !== undefined) patch.nota = String(nota || "").slice(0, 500);
+  const d0 = desde !== undefined ? normalizarFechaYmd(desde) : a.desde;
+  const d1 = hasta !== undefined ? normalizarFechaYmd(hasta) : a.hasta;
+  if (desde !== undefined || hasta !== undefined) {
+    if (!d0 || !d1 || d0 > d1) return res.status(400).json({ detail: "Fechas inválidas" });
+    patch.desde = d0;
+    patch.hasta = d1;
+  }
+  if (estado === "aprobada" || estado === "rechazada" || estado === "pendiente") {
+    patch.estado = estado;
+    patch.revisado_en = new Date().toISOString();
+    if (estado === "rechazada") {
+      patch.motivo_rechazo = String(motivo_rechazo || "").slice(0, 300);
+    }
+  }
+  const nuevoEstado = patch.estado || a.estado;
+  const desdeF = patch.desde || a.desde;
+  const hastaF = patch.hasta || a.hasta;
+  if (nuevoEstado === "aprobada" && solapaAusenciaAprobada(a.empleado_id, desdeF, hastaF, id)) {
+    return res.status(400).json({ detail: "Solapa con otra ausencia aprobada." });
+  }
+  const upd = store.updateAusencia(id, patch);
+  res.json(ausenciaPublica(upd, store.empleados, store.encargados));
+});
+
+app.delete("/api/admin/ausencias/:id", authAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (!store.deleteAusencia(id)) return res.status(404).json({ detail: "No encontrado" });
+  res.json({ ok: true });
+});
+
+app.get("/api/encargado/empleados", authEncargado, (req, res) => {
+  const ids = new Set(req.encargado.empleado_ids || []);
+  res.json(
+    store.empleados
+      .filter((e) => ids.has(e.id) && e.activo)
+      .map((e) => ({ id: e.id, legajo: e.legajo, nombre: e.nombre, sector: e.sector || "" }))
+  );
+});
+
+app.get("/api/encargado/ausencias", authEncargado, (req, res) => {
+  const ids = new Set(req.encargado.empleado_ids || []);
+  let rows = store.ausencias.filter((a) => ids.has(a.empleado_id));
+  const estado = String(req.query.estado || "").trim();
+  if (estado) rows = rows.filter((a) => a.estado === estado);
+  rows.sort((a, b) => b.creado_en.localeCompare(a.creado_en));
+  res.json(mapAusenciasPublicas(rows.slice(0, 120)));
+});
+
+app.post("/api/encargado/ausencias", authEncargado, (req, res) => {
+  const { empleado_id, tipo, desde, hasta, nota } = req.body || {};
+  const empId = Number(empleado_id);
+  const ids = new Set(req.encargado.empleado_ids || []);
+  if (!ids.has(empId)) {
+    return res.status(403).json({ detail: "Ese agente no está bajo tu cargo." });
+  }
+  const err = validarNuevaAusencia({ empleado_id: empId, tipo, desde, hasta });
+  if (err) return res.status(400).json({ detail: err });
+  const rec = store.addAusencia({
+    empleado_id: empId,
+    tipo: TIPOS_AUSENCIA.includes(tipo) ? tipo : "vacaciones",
+    desde: normalizarFechaYmd(desde),
+    hasta: normalizarFechaYmd(hasta),
+    nota: String(nota || "").slice(0, 500),
+    estado: "pendiente",
+    creado_por_rol: "encargado",
+    creado_por_id: req.encargado.id,
+  });
+  res.status(201).json(ausenciaPublica(rec, store.empleados, store.encargados));
+});
+
+app.delete("/api/encargado/ausencias/:id", authEncargado, (req, res) => {
+  const id = Number(req.params.id);
+  const a = store.findAusencia(id);
+  if (!a) return res.status(404).json({ detail: "No encontrado" });
+  const ids = new Set(req.encargado.empleado_ids || []);
+  if (!ids.has(a.empleado_id)) return res.status(403).json({ detail: "No autorizado" });
+  if (a.estado !== "pendiente" || a.creado_por_rol !== "encargado" || a.creado_por_id !== req.encargado.id) {
+    return res.status(400).json({ detail: "Solo podés cancelar solicitudes pendientes propias." });
+  }
+  store.deleteAusencia(id);
+  res.json({ ok: true });
 });
 
 app.get("/api/admin/sectores", authAdmin, (_req, res) => {
