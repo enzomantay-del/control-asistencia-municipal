@@ -58,6 +58,11 @@
           </div>
           <label>Nota (opcional)</label>
           <input id="aus-nota" placeholder="Ej. período solicitado" />
+          <label>Certificado (PDF o foto, si justifica falta)</label>
+          <input type="file" id="aus-adj" accept="application/pdf,image/jpeg,image/png,image/webp" />
+          <label style="display: flex; align-items: center; gap: 0.35rem; margin-top: 0.35rem">
+            <input type="checkbox" id="aus-es-just" /> Es justificación de falta (con certificado)
+          </label>
           <button type="button" id="btn-aus-send" style="margin-top: 0.5rem">Enviar al supervisor</button>
           <h3 style="font-size: 0.95rem; margin-top: 1rem">Solicitudes de tu equipo</h3>
           <div class="table-wrap">
@@ -116,7 +121,7 @@
       </section>
     </div>
     <script type="module">
-      import { api, authHeaders, clearToken } from "/shared/api.js";
+      import { api, apiBase, authHeaders, clearToken } from "/shared/api.js";
       import { fmtDateTime as fmt } from "/shared/datetime.js?v=1";
       const badge = (est) => {
         const m = {
@@ -156,9 +161,22 @@
           .join("");
       }
 
+      async function leerAdjEnc() {
+        const file = document.getElementById("aus-adj").files?.[0];
+        if (!file) return null;
+        const data_base64 = await new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(r.result);
+          r.onerror = reject;
+          r.readAsDataURL(file);
+        });
+        return { nombre: file.name, mime: file.type, data_base64 };
+      }
+
       document.getElementById("btn-aus-send").onclick = async () => {
         const btn = document.getElementById("btn-aus-send");
         try {
+          const adjunto = await leerAdjEnc();
           await api("/api/encargado/ausencias", {
             method: "POST",
             headers: authHeaders("encargado"),
@@ -168,9 +186,13 @@
               desde: document.getElementById("aus-desde").value,
               hasta: document.getElementById("aus-hasta").value,
               nota: document.getElementById("aus-nota").value,
+              adjunto,
+              es_justificacion: document.getElementById("aus-es-just").checked,
             }),
           });
           document.getElementById("aus-nota").value = "";
+          document.getElementById("aus-adj").value = "";
+          document.getElementById("aus-es-just").checked = false;
           alert("Enviado. El supervisor debe aprobarlo.");
           await loadAusencias();
         } catch (e) {

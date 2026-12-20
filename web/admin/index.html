@@ -80,10 +80,10 @@
         </div>
 
         <div class="card" id="card-ausencias" data-admin-section="licencias">
-          <h2 style="font-size: 1.05rem; margin-top: 0">Vacaciones y licencias (etapa 2)</h2>
+          <h2 style="font-size: 1.05rem; margin-top: 0">Vacaciones, licencias y justificativos</h2>
           <p class="sub">
-            El encargado/a puede proponer fechas; vos aprobás o rechazás. Los días aprobados no cuentan como falta en los
-            reportes y el personal no necesita marcar esos días.
+            El personal puede enviar certificados (fase 3). El encargado/a puede proponer fechas. Vos aprobás o rechazás.
+            Los días aprobados no cuentan como falta y no requieren marcación.
           </p>
           <h3 style="font-size: 0.95rem">Solicitudes pendientes</h3>
           <div class="table-wrap">
@@ -95,6 +95,7 @@
                   <th>Desde</th>
                   <th>Hasta</th>
                   <th>Nota</th>
+                  <th>Certificado</th>
                   <th></th>
                 </tr>
               </thead>
@@ -119,6 +120,8 @@
           </div>
           <label>Nota (opcional)</label>
           <input id="aus-nota" placeholder="Observaciones" />
+          <label>Certificado (PDF o foto, opcional)</label>
+          <input type="file" id="aus-adj" accept="application/pdf,image/jpeg,image/png,image/webp" />
           <div class="row" style="margin-top: 0.5rem">
             <button type="button" id="btn-aus-save">Guardar pendiente</button>
             <button type="button" id="btn-aus-save-ok" class="secondary">Guardar y aprobar ya</button>
@@ -134,6 +137,7 @@
                   <th>Desde</th>
                   <th>Hasta</th>
                   <th>Quién cargó</th>
+                  <th>Certificado</th>
                   <th></th>
                 </tr>
               </thead>
@@ -418,7 +422,15 @@
     </div>
 
     <script type="module">
-      import { api, apiBase, authHeaders, clearToken, getToken, setToken } from "/shared/api.js";
+      import {
+        api,
+        apiBase,
+        authHeaders,
+        clearToken,
+        getToken,
+        setToken,
+        supervisorSessionHeader,
+      } from "/shared/api.js";
       import { flashNear } from "/shared/toast.js";
       import {
         fillSectorSelect,
@@ -606,6 +618,44 @@
           .join("");
       }
 
+      function adjuntoLinks(a, rol = "admin") {
+        if (!a.adjuntos?.length) return a.es_justificacion ? `<span class="sub">Sin archivo</span>` : "—";
+        return a.adjuntos
+          .map(
+            (adj) =>
+              `<button type="button" class="secondary btn-adjunto" data-aid="${a.id}" data-adjid="${adj.id}" data-rol="${rol}" style="width:auto;padding:0.2rem 0.45rem;font-size:0.72rem;margin:0.1rem">${adj.nombre}</button>`
+          )
+          .join(" ");
+      }
+
+      async function openAusenciaAdjunto(ausId, adjId) {
+        const res = await fetch(`${apiBase()}/api/admin/ausencias/${ausId}/adjuntos/${adjId}`, {
+          headers: { ...authHeaders("admin"), ...supervisorSessionHeader() },
+        });
+        if (!res.ok) throw new Error("No se pudo abrir el archivo");
+        const blob = await res.blob();
+        window.open(URL.createObjectURL(blob), "_blank", "noopener");
+      }
+
+      document.addEventListener("click", (ev) => {
+        const b = ev.target.closest(".btn-adjunto");
+        if (!b || b.dataset.rol !== "admin") return;
+        openAusenciaAdjunto(Number(b.dataset.aid), b.dataset.adjid).catch((e) => alert(e.message));
+      });
+
+      async function leerAdjuntoInput(inputId) {
+        const inp = document.getElementById(inputId);
+        const file = inp?.files?.[0];
+        if (!file) return null;
+        const data_base64 = await new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(r.result);
+          r.onerror = reject;
+          r.readAsDataURL(file);
+        });
+        return { nombre: file.name, mime: file.type, data_base64 };
+      }
+
       async function loadAusencias() {
         const h = authHeaders("admin");
         const [pend, todas] = await Promise.all([
@@ -626,21 +676,23 @@
               .map(
                 (a) => `<tr>
               <td>${a.legajo}</td><td>${a.tipo_etiqueta}</td>
-              <td>${a.desde}</td><td>${a.hasta}</td><td>${a.nota || "—"}</td>
+              <td>${a.desde}</td><td>${a.hasta}</td><td>${a.nota || "—"}${a.es_justificacion ? "<br/><span class=\"sub\">Justificativo</span>" : ""}</td>
+              <td>${adjuntoLinks(a)}</td>
               <td>
                 <button type="button" class="secondary btn-aus-ok" data-id="${a.id}" style="width:auto;padding:0.25rem 0.5rem;font-size:0.75rem">Aprobar</button>
                 <button type="button" class="secondary btn-aus-no" data-id="${a.id}" style="width:auto;padding:0.25rem 0.5rem;font-size:0.75rem">Rechazar</button>
               </td></tr>`
               )
               .join("")
-          : `<tr><td colspan="6" class="sub">No hay solicitudes pendientes.</td></tr>`;
+          : `<tr><td colspan="8" class="sub">No hay solicitudes pendientes.</td></tr>`;
         document.getElementById("tbl-aus-all").innerHTML = todas
           .slice(0, 50)
           .map(
             (a) => `<tr>
             <td>${badgeAusencia(a.estado)}</td>
             <td>${a.legajo}</td><td>${a.tipo_etiqueta}</td>
-            <td>${a.desde}</td><td>${a.hasta}</td><td>${a.creado_por || "—"}</td>
+            <td>${a.desde}</td><td>${a.hasta}</td>            <td>${a.creado_por || "—"}</td>
+            <td>${adjuntoLinks(a)}</td>
             <td><button type="button" class="secondary btn-aus-del" data-id="${a.id}" style="width:auto;padding:0.25rem 0.5rem;font-size:0.75rem">Eliminar</button></td>
             </tr>`
           )
@@ -649,6 +701,7 @@
 
       async function guardarAusencia(aprobar) {
         const btn = aprobar ? document.getElementById("btn-aus-save-ok") : document.getElementById("btn-aus-save");
+        const adjunto = await leerAdjuntoInput("aus-adj");
         const body = {
           empleado_id: Number(document.getElementById("aus-emp").value),
           tipo: document.getElementById("aus-tipo").value,
@@ -656,6 +709,7 @@
           hasta: document.getElementById("aus-hasta").value,
           nota: document.getElementById("aus-nota").value,
           aprobar: !!aprobar,
+          adjunto,
         };
         await api("/api/admin/ausencias", {
           method: "POST",
@@ -663,6 +717,7 @@
           body: JSON.stringify(body),
         });
         document.getElementById("aus-nota").value = "";
+        document.getElementById("aus-adj").value = "";
         flashNear(btn, aprobar ? "Ausencia aprobada." : "Solicitud guardada.", "ok", 1500);
         await Promise.all([loadAusencias(), loadReportes()]);
       }

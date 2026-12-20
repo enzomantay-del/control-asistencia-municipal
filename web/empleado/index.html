@@ -54,16 +54,36 @@
           <button type="button" id="btn-marcar" disabled>Marcar</button>
           <button type="button" id="btn-logout" class="secondary" style="margin-top: 0.5rem">Cerrar sesión</button>
         </div>
+
+        <details class="card" style="margin-top: 1rem">
+          <summary style="cursor: pointer; font-weight: 600">Justificar falta / licencia médica</summary>
+          <p class="sub" style="margin-top: 0.75rem">
+            Si faltaste o necesitás licencia, cargá las fechas y subí el certificado (PDF o foto). El supervisor debe
+            aprobarlo.
+          </p>
+          <label>Tipo</label>
+          <select id="just-tipo">
+            <option value="licencia_medica">Licencia médica</option>
+            <option value="licencia">Licencia</option>
+            <option value="otro">Otro</option>
+          </select>
+          <div class="row" style="flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem">
+            <label>Desde<br /><input id="just-desde" type="date" /></label>
+            <label>Hasta<br /><input id="just-hasta" type="date" /></label>
+          </div>
+          <label>Comentario (opcional)</label>
+          <input id="just-nota" placeholder="Ej. consulta médica" />
+          <label>Certificado (obligatorio para licencia médica)</label>
+          <input type="file" id="just-adj" accept="application/pdf,image/jpeg,image/png,image/webp" />
+          <button type="button" id="btn-just-send" style="margin-top: 0.75rem">Enviar al supervisor</button>
+          <h3 style="font-size: 0.9rem; margin-top: 1rem">Mis solicitudes</h3>
+          <div id="just-list" class="sub"></div>
+        </details>
       </section>
     </div>
 
     <script type="module">
-      import {
-        api,
-        authHeaders,
-        clearToken,
-        deviceId,
-      } from "/shared/api.js";
+      import { api, apiBase, authHeaders, clearToken, deviceId } from "/shared/api.js";
       import { fmtDateTime } from "/shared/datetime.js?v=1";
 
       const msg = document.getElementById("msg");
@@ -161,13 +181,114 @@
         }
       };
 
+      async function leerArchivo(input) {
+        const file = input.files?.[0];
+        if (!file) return null;
+        const data_base64 = await new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(r.result);
+          r.onerror = reject;
+          r.readAsDataURL(file);
+        });
+        return { nombre: file.name, mime: file.type, data_base64 };
+      }
+
+      const estadoAus = { pendiente: "Pendiente", aprobada: "Aprobada", rechazada: "Rechazada" };
+
+      async function loadMisJustificativos() {
+        try {
+          const rows = await api("/api/empleado/ausencias", { headers: authHeaders("emp") });
+          const el = document.getElementById("just-list");
+          if (!rows.length) {
+            el.textContent = "Todavía no enviaste solicitudes.";
+            return;
+          }
+          el.innerHTML = rows
+            .map((a) => {
+              const st = estadoAus[a.estado] || a.estado;
+              let extra = "";
+              if (a.adjuntos?.length) {
+                extra = a.adjuntos
+                  .map(
+                    (adj) =>
+                      `<button type="button" class="secondary btn-ver-adj" data-aid="${a.id}" data-adjid="${adj.id}" style="margin-top:0.25rem;padding:0.3rem;font-size:0.75rem;width:auto">Ver ${adj.nombre}</button>`
+                  )
+                  .join(" ");
+              }
+              const cancel =
+                a.estado === "pendiente"
+                  ? `<button type="button" class="secondary btn-cancel-just" data-id="${a.id}" style="margin-top:0.25rem;padding:0.3rem;font-size:0.75rem;width:auto">Cancelar</button>`
+                  : "";
+              return `<p style="margin:0.5rem 0;padding-bottom:0.5rem;border-bottom:1px solid #334155">
+                <strong>${a.tipo_etiqueta}</strong> · ${a.desde} → ${a.hasta} · ${st}
+                ${a.motivo_rechazo ? `<br/><span class="sub">${a.motivo_rechazo}</span>` : ""}
+                ${extra} ${cancel}
+              </p>`;
+            })
+            .join("");
+        } catch (_) {
+          document.getElementById("just-list").textContent = "";
+        }
+      }
+
+      document.getElementById("btn-just-send").onclick = async () => {
+        hideMsg();
+        try {
+          const adjunto = await leerArchivo(document.getElementById("just-adj"));
+          await api("/api/empleado/ausencias", {
+            method: "POST",
+            headers: authHeaders("emp"),
+            body: JSON.stringify({
+              tipo: document.getElementById("just-tipo").value,
+              desde: document.getElementById("just-desde").value,
+              hasta: document.getElementById("just-hasta").value,
+              nota: document.getElementById("just-nota").value,
+              adjunto,
+            }),
+          });
+          document.getElementById("just-nota").value = "";
+          document.getElementById("just-adj").value = "";
+          showMsg("Enviado. Esperá la aprobación del supervisor.", "ok");
+          await loadMisJustificativos();
+        } catch (e) {
+          showMsg(e.message, "err");
+        }
+      };
+
+      document.getElementById("just-list").addEventListener("click", async (ev) => {
+        const ver = ev.target.closest(".btn-ver-adj");
+        if (ver) {
+          const res = await fetch(
+            `${apiBase()}/api/empleado/ausencias/${ver.dataset.aid}/adjuntos/${ver.dataset.adjid}`,
+            { headers: authHeaders("emp") }
+          );
+          if (!res.ok) return showMsg("No se pudo abrir el archivo.", "err");
+          window.open(URL.createObjectURL(await res.blob()), "_blank");
+          return;
+        }
+        const cancel = ev.target.closest(".btn-cancel-just");
+        if (cancel && confirm("¿Cancelar esta solicitud?")) {
+          try {
+            await api(`/api/empleado/ausencias/${cancel.dataset.id}`, {
+              method: "DELETE",
+              headers: authHeaders("emp"),
+            });
+            await loadMisJustificativos();
+          } catch (e) {
+            showMsg(e.message, "err");
+          }
+        }
+      });
+
       document.getElementById("btn-logout").onclick = () => {
         clearToken("emp");
         sessionStorage.clear();
         location.href = "/";
       };
 
-      loadEstado().then(watchGps).catch(() => {
+      loadEstado()
+        .then(() => Promise.all([watchGps(), loadMisJustificativos()]))
+        .catch(() => {
         clearToken("emp");
         sessionStorage.clear();
         location.href = "/?perfil=personal";

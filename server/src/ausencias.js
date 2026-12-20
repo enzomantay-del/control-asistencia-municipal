@@ -89,7 +89,10 @@ export function ausenciaPublica(a, empleados, encargados) {
     creadoPor = enc ? `Encargado/a ${enc.nombre}` : "Encargado/a";
   } else if (a.creado_por_rol === "admin") {
     creadoPor = "Supervisor/a";
+  } else if (a.creado_por_rol === "empleado") {
+    creadoPor = emp ? `${emp.nombre} (personal)` : "Personal";
   }
+  const adj = a.adjuntos || [];
   return {
     id: a.id,
     empleado_id: a.empleado_id,
@@ -106,5 +109,14 @@ export function ausenciaPublica(a, empleados, encargados) {
     creado_en: a.creado_en,
     creado_por: creadoPor,
     revisado_en: a.revisado_en || null,
+    es_justificacion: !!a.es_justificacion,
+    adjuntos: adj.map((x) => ({
+      id: x.id,
+      nombre: x.nombre,
+      mime: x.mime,
+      tamano: x.tamano,
+      creado_en: x.creado_en,
+    })),
+    tiene_adjuntos: adj.length > 0,
   };
 }

@@ -117,6 +117,16 @@ function migrate() {
     state.seq.ausencias = 1;
     dirty = true;
   }
+  for (const a of state.ausencias || []) {
+    if (!Array.isArray(a.adjuntos)) {
+      a.adjuntos = [];
+      dirty = true;
+    }
+    if (a.es_justificacion === undefined) {
+      a.es_justificacion = a.creado_por_rol === "empleado";
+      dirty = true;
+    }
+  }
   if (dirty) saveSync();
 }
 
@@ -482,11 +492,28 @@ export const store = {
       motivo_rechazo: "",
       creado_en: new Date().toISOString(),
       revisado_en: null,
+      adjuntos: [],
+      es_justificacion: false,
       ...row,
     };
+    if (!Array.isArray(rec.adjuntos)) rec.adjuntos = [];
     state.ausencias.push(rec);
     saveSync();
     return rec;
+  },
+  addAdjuntoAusencia(ausenciaId, adjunto) {
+    const a = state.ausencias.find((x) => x.id === ausenciaId);
+    if (!a) return null;
+    if (!Array.isArray(a.adjuntos)) a.adjuntos = [];
+    if (a.adjuntos.length >= 3) return { error: "Máximo 3 archivos por solicitud" };
+    a.adjuntos.push(adjunto);
+    saveSync();
+    return adjunto;
+  },
+  getAdjuntoAusencia(ausenciaId, adjuntoId) {
+    const a = state.ausencias.find((x) => x.id === ausenciaId);
+    if (!a) return null;
+    return (a.adjuntos || []).find((x) => x.id === adjuntoId) || null;
   },
   updateAusencia(id, patch) {
     const i = state.ausencias.findIndex((a) => a.id === id);

@@ -35,6 +35,22 @@ import {
   fechaLocalDeIso,
   etiquetaTipo,
 } from "./ausencias.js";
+import { normalizarAdjuntoEntrada } from "./adjuntos.js";
+
+function adjuntarSiHay(ausenciaId, adjuntoRaw) {
+  if (!adjuntoRaw) return null;
+  const norm = normalizarAdjuntoEntrada(adjuntoRaw);
+  if (norm.error) return norm.error;
+  const r = store.addAdjuntoAusencia(ausenciaId, norm.adjunto);
+  if (r?.error) return r.error;
+  return null;
+}
+
+function sendAdjuntoBin(res, adj) {
+  res.setHeader("Content-Type", adj.mime);
+  res.setHeader("Content-Disposition", `inline; filename="${String(adj.nombre).replace(/"/g, "")}"`);
+  res.send(Buffer.from(adj.data_b64, "base64"));
+}
 import { lugarIdsDeEmpleado, nombresLugaresEmpleado, resolverLugarPorGps } from "./empleadoLugares.js";
 import { SECTORES, normalizarSector, sectorValido } from "./sectors.js";
 
@@ -62,7 +78,7 @@ function sendWebHtml(res, ...segments) {
 const app = express();
 app.set("trust proxy", 1);
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: "3mb" }));
 
 app.use((req, res, next) => {
   if (!req.path.startsWith("/api/")) return next();
@@ -458,7 +474,7 @@ app.get("/api/admin/ausencias", authAdmin, (req, res) => {
 });
 
 app.post("/api/admin/ausencias", authAdmin, (req, res) => {
-  const { empleado_id, tipo, desde, hasta, nota, aprobar } = req.body || {};
+  const { empleado_id, tipo, desde, hasta, nota, aprobar, adjunto } = req.body || {};
   const empId = Number(empleado_id);
   const err = validarNuevaAusencia({ empleado_id: empId, tipo, desde, hasta });
   if (err) return res.status(400).json({ detail: err });
@@ -481,7 +497,16 @@ app.post("/api/admin/ausencias", authAdmin, (req, res) => {
     creado_por_id: null,
     revisado_en: estado === "aprobada" ? new Date().toISOString() : null,
   });
-  res.status(201).json(ausenciaPublica(rec, store.empleados, store.encargados));
+  const errAdj = adjuntarSiHay(rec.id, adjunto);
+  if (errAdj) return res.status(400).json({ detail: errAdj });
+  res.status(201).json(ausenciaPublica(store.findAusencia(rec.id), store.empleados, store.encargados));
+});
+
+app.get("/api/admin/ausencias/:aid/adjuntos/:adjid", authAdmin, (req, res) => {
+  const aid = Number(req.params.aid);
+  const adj = store.getAdjuntoAusencia(aid, req.params.adjid);
+  if (!adj) return res.status(404).json({ detail: "Archivo no encontrado" });
+  sendAdjuntoBin(res, adj);
 });
 
 app.patch("/api/admin/ausencias/:id", authAdmin, (req, res) => {
@@ -541,7 +566,7 @@ app.get("/api/encargado/ausencias", authEncargado, (req, res) => {
 });
 
 app.post("/api/encargado/ausencias", authEncargado, (req, res) => {
-  const { empleado_id, tipo, desde, hasta, nota } = req.body || {};
+  const { empleado_id, tipo, desde, hasta, nota, adjunto, es_justificacion } = req.body || {};
   const empId = Number(empleado_id);
   const ids = new Set(req.encargado.empleado_ids || []);
   if (!ids.has(empId)) {
@@ -558,8 +583,22 @@ app.post("/api/encargado/ausencias", authEncargado, (req, res) => {
     estado: "pendiente",
     creado_por_rol: "encargado",
     creado_por_id: req.encargado.id,
+    es_justificacion: !!es_justificacion,
   });
-  res.status(201).json(ausenciaPublica(rec, store.empleados, store.encargados));
+  const errAdj = adjuntarSiHay(rec.id, adjunto);
+  if (errAdj) return res.status(400).json({ detail: errAdj });
+  res.status(201).json(ausenciaPublica(store.findAusencia(rec.id), store.empleados, store.encargados));
+});
+
+app.get("/api/encargado/ausencias/:aid/adjuntos/:adjid", authEncargado, (req, res) => {
+  const aid = Number(req.params.aid);
+  const a = store.findAusencia(aid);
+  if (!a) return res.status(404).json({ detail: "No encontrado" });
+  const ids = new Set(req.encargado.empleado_ids || []);
+  if (!ids.has(a.empleado_id)) return res.status(403).json({ detail: "No autorizado" });
+  const adj = store.getAdjuntoAusencia(aid, req.params.adjid);
+  if (!adj) return res.status(404).json({ detail: "Archivo no encontrado" });
+  sendAdjuntoBin(res, adj);
 });
 
 app.delete("/api/encargado/ausencias/:id", authEncargado, (req, res) => {
@@ -569,6 +608,63 @@ app.delete("/api/encargado/ausencias/:id", authEncargado, (req, res) => {
   const ids = new Set(req.encargado.empleado_ids || []);
   if (!ids.has(a.empleado_id)) return res.status(403).json({ detail: "No autorizado" });
   if (a.estado !== "pendiente" || a.creado_por_rol !== "encargado" || a.creado_por_id !== req.encargado.id) {
+    return res.status(400).json({ detail: "Solo podés cancelar solicitudes pendientes propias." });
+  }
+  store.deleteAusencia(id);
+  res.json({ ok: true });
+});
+
+app.get("/api/empleado/ausencias", authEmpleado, (req, res) => {
+  const empId = req.empleado.id;
+  const rows = store.ausencias
+    .filter((a) => a.empleado_id === empId)
+    .sort((a, b) => b.creado_en.localeCompare(a.creado_en))
+    .slice(0, 40);
+  res.json(mapAusenciasPublicas(rows));
+});
+
+app.post("/api/empleado/ausencias", authEmpleado, (req, res) => {
+  const emp = req.empleado;
+  const { tipo, desde, hasta, nota, adjunto } = req.body || {};
+  const tipoOk = TIPOS_AUSENCIA.includes(tipo) ? tipo : "licencia_medica";
+  const err = validarNuevaAusencia({ empleado_id: emp.id, tipo: tipoOk, desde, hasta });
+  if (err) return res.status(400).json({ detail: err });
+  if (!adjunto && tipoOk === "licencia_medica") {
+    return res.status(400).json({ detail: "Para licencia médica subí el certificado (PDF o foto)." });
+  }
+  const rec = store.addAusencia({
+    empleado_id: emp.id,
+    tipo: tipoOk,
+    desde: normalizarFechaYmd(desde),
+    hasta: normalizarFechaYmd(hasta),
+    nota: String(nota || "").slice(0, 500),
+    estado: "pendiente",
+    creado_por_rol: "empleado",
+    creado_por_id: emp.id,
+    es_justificacion: true,
+  });
+  const errAdj = adjuntarSiHay(rec.id, adjunto);
+  if (errAdj) {
+    store.deleteAusencia(rec.id);
+    return res.status(400).json({ detail: errAdj });
+  }
+  res.status(201).json(ausenciaPublica(store.findAusencia(rec.id), store.empleados, store.encargados));
+});
+
+app.get("/api/empleado/ausencias/:aid/adjuntos/:adjid", authEmpleado, (req, res) => {
+  const aid = Number(req.params.aid);
+  const a = store.findAusencia(aid);
+  if (!a || a.empleado_id !== req.empleado.id) return res.status(404).json({ detail: "No encontrado" });
+  const adj = store.getAdjuntoAusencia(aid, req.params.adjid);
+  if (!adj) return res.status(404).json({ detail: "Archivo no encontrado" });
+  sendAdjuntoBin(res, adj);
+});
+
+app.delete("/api/empleado/ausencias/:id", authEmpleado, (req, res) => {
+  const id = Number(req.params.id);
+  const a = store.findAusencia(id);
+  if (!a || a.empleado_id !== req.empleado.id) return res.status(404).json({ detail: "No encontrado" });
+  if (a.estado !== "pendiente" || a.creado_por_rol !== "empleado") {
     return res.status(400).json({ detail: "Solo podés cancelar solicitudes pendientes propias." });
   }
   store.deleteAusencia(id);
