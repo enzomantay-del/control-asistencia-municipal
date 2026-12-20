@@ -25,6 +25,7 @@
       <p class="page-role">Sistema de asistencia</p>
       <h1>Panel supervisor</h1>
       <p class="sub">Elegí una sección en las pestañas. Solo se muestra un tema a la vez.</p>
+      <p id="panel-version" class="sub" style="font-size: 0.75rem; margin-top: 0"></p>
       <div id="msg" class="msg" style="display: none"></div>
 
       <section id="panel">
@@ -465,6 +466,20 @@
             k === "postgres"
               ? `Datos guardados en base permanente (PostgreSQL). Personal: ${n}, lugares: ${l}.`
               : `Datos en archivo del servidor (${k}). Personal: ${n}, lugares: ${l}. En Render conviene PostgreSQL (ver docs).`;
+          const verEl = document.getElementById("panel-version");
+          if (verEl) {
+            const tabs = d.ui_admin?.panel_pestanas;
+            const commit = d.deploy?.git_commit?.slice(0, 7) || "local";
+            verEl.textContent = tabs
+              ? `Versión del panel: con pestañas · servidor ${commit}`
+              : `Versión del panel: antigua (sin pestañas). En Render: Manual Deploy del último commit.`;
+          }
+          if (d.ui_admin && !d.ui_admin.panel_pestanas) {
+            showMsg(
+              "El servidor aún no tiene la versión nueva del panel. Quien administra Render debe hacer Manual Deploy.",
+              "err"
+            );
+          }
         } catch (_) {}
       }
 

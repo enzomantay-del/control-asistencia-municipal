@@ -3,6 +3,7 @@ import cors from "cors";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
+import { readFileSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 
@@ -39,6 +40,24 @@ import { SECTORES, normalizarSector, sectorValido } from "./sectors.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WEB = join(__dirname, "..", "..", "web");
+
+function adminUiInfo() {
+  try {
+    const html = readFileSync(join(WEB, "admin", "index.html"), "utf8");
+    return {
+      panel_pestanas: html.includes("admin-tabs"),
+      styles_query: html.match(/styles\.css\?v=(\d+)/)?.[1] || null,
+    };
+  } catch {
+    return { panel_pestanas: false, styles_query: null };
+  }
+}
+
+function sendWebHtml(res, ...segments) {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+  res.setHeader("Pragma", "no-cache");
+  res.sendFile(join(WEB, ...segments));
+}
 
 const app = express();
 app.set("trust proxy", 1);
@@ -219,6 +238,11 @@ app.get("/health", (_req, res) => {
     persistence: persistenceInfo(),
     empleados: store.empleados.length,
     lugares: store.lugares.length,
+    deploy: {
+      git_commit: process.env.RENDER_GIT_COMMIT || null,
+      git_branch: process.env.RENDER_GIT_BRANCH || null,
+    },
+    ui_admin: adminUiInfo(),
   });
 });
 
@@ -918,11 +942,18 @@ app.get("/manifest.webmanifest", (_req, res) => {
 app.get("/sw.js", (_req, res) => {
   res.type("application/javascript").sendFile(join(WEB, "sw.js"));
 });
-app.use("/shared", express.static(join(WEB, "shared")));
-app.use("/empleado", express.static(join(WEB, "empleado"), { index: "index.html" }));
-app.use("/encargados", express.static(join(WEB, "encargados"), { index: "index.html" }));
-app.use("/admin", express.static(join(WEB, "admin"), { index: "index.html" }));
-app.get("/", (_req, res) => res.sendFile(join(WEB, "index.html")));
+app.use("/shared", express.static(join(WEB, "shared"), { maxAge: "1h" }));
+app.get(["/admin", "/admin/", "/admin/index.html"], (_req, res) => sendWebHtml(res, "admin", "index.html"));
+app.get(["/encargados", "/encargados/", "/encargados/index.html"], (_req, res) =>
+  sendWebHtml(res, "encargados", "index.html")
+);
+app.get(["/empleado", "/empleado/", "/empleado/index.html"], (_req, res) =>
+  sendWebHtml(res, "empleado", "index.html")
+);
+app.get("/", (_req, res) => sendWebHtml(res, "index.html"));
+app.use("/empleado", express.static(join(WEB, "empleado")));
+app.use("/encargados", express.static(join(WEB, "encargados")));
+app.use("/admin", express.static(join(WEB, "admin")));
 
 process.on("unhandledRejection", (err) => {
   console.error("[unhandledRejection]", err);

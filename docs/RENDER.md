@@ -12,8 +12,14 @@ En el **plan free**, cada **redeploy** o reinicio borraba el archivo de datos de
 2. Copiá la **Internal Database URL** (o External si aplica).
 3. Entrá a tu **Web Service** `asistencia-municipal` → **Environment** → agregá:
    - `DATABASE_URL` = la URL de la base (pegá completa).
-4. **Manual Deploy** → último commit de GitHub.
-5. Abrí `https://asistencia-municipal.onrender.com/health` y verificá que diga `"kind":"postgres"`.
+4. **Manual Deploy** → **Deploy latest commit** (cada vez que subimos cambios a GitHub).
+5. Abrí `https://asistencia-municipal.onrender.com/health` y verificá:
+   - `"kind":"postgres"` en persistencia.
+   - `"ui_admin":{"panel_pestanas":true,...}` cuando el panel nuevo esté desplegado.
+
+## Si no ves cambios en el navegador (F5 no alcanza)
+
+Render **no siempre despliega solo** al hacer push. Entrá a [Render Dashboard](https://dashboard.render.com) → servicio **asistencia-municipal** → **Manual Deploy** → **Deploy latest commit**. Esperá 2–3 minutos y abrí `/health`. Si `panel_pestanas` es `false`, el servidor sigue en una versión vieja.
 
 Volvé a cargar empleados y lugares (los anteriores en disco efímero no se pueden recuperar salvo que tengas un **respaldo JSON** del panel).
 
