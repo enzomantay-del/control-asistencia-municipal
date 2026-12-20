@@ -158,9 +158,13 @@
             <label style="min-width: 8rem"
               >Sector<br /><select id="rep-sector" class="sector-select"></select></label
             >
-            <button type="button" id="btn-rep-load" style="margin-top: 1.1rem">Ver reportes</button>
+            <button type="button" id="btn-rep-load" style="margin-top: 1.1rem">Actualizar reportes</button>
           </div>
           <p id="rep-meta" class="sub" style="margin: 0.75rem 0 0"></p>
+          <p class="sub" style="margin: 0.25rem 0 0.75rem; font-size: 0.8rem">
+            Se actualizan solos cada 30 s y al tocar <strong>Actualizar</strong> arriba (usan las marcaciones del
+            servidor en ese momento).
+          </p>
           <h3 style="font-size: 0.95rem">Parámetros de horario</h3>
           <div class="row" style="flex-wrap: wrap">
             <label
@@ -383,7 +387,7 @@
             <thead>
               <tr>
                 <th>Hora</th>
-                <th>Legajo</th>
+                <th>Nombre</th>
                 <th>Tipo</th>
                 <th>Lugar</th>
                 <th>Dist. m</th>
@@ -446,6 +450,13 @@
         try {
           localStorage.setItem(ADMIN_TAB_KEY, tabId);
         } catch (_) {}
+        if (tabId === "hoy") loadAll().catch(() => {});
+        if (tabId === "rrhh") loadReportes().catch(() => {});
+        if (tabId === "licencias") loadAusencias().catch(() => {});
+      }
+
+      async function refreshSupervisorPanel() {
+        await Promise.all([loadAll(), loadReportes(), loadAusencias()]);
       }
 
       document.querySelector(".admin-tabs")?.addEventListener("click", (ev) => {
@@ -897,7 +908,9 @@
           .slice(0, 40)
           .map(
             (m) => `<tr>
-            <td>${fmt(m.hora)}</td><td>${m.legajo}</td><td>${m.tipo}</td>
+            <td>${fmt(m.hora)}</td>
+            <td>${m.nombre || m.legajo || "—"}${m.nombre && m.legajo ? `<br/><span class="sub">${m.legajo}</span>` : ""}</td>
+            <td>${m.tipo}</td>
             <td>${m.lugar}</td><td>${m.distancia_metros?.toFixed?.(0) ?? ""}</td></tr>`
           )
           .join("");
@@ -1041,7 +1054,13 @@
         document.getElementById("edit-emp-card").style.display = "none";
       };
 
-      document.getElementById("btn-refresh").onclick = () => loadAll().catch((e) => showMsg(e.message, "err"));
+      document.getElementById("btn-refresh").onclick = () =>
+        refreshSupervisorPanel().catch((e) => showMsg(e.message, "err"));
+
+      setInterval(() => {
+        if (document.hidden) return;
+        refreshSupervisorPanel().catch(() => {});
+      }, 30_000);
       document.getElementById("btn-logout").onclick = () => {
         clearToken("admin");
         location.href = "/";
