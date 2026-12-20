@@ -224,6 +224,74 @@ th {
   width: 100%;
 }
 
+.admin-toolbar {
+  gap: 0.5rem;
+}
+
+.admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0 0 1rem;
+  padding: 0.4rem;
+  background: var(--card);
+  border-radius: 10px;
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+.admin-tab {
+  flex: 1 1 auto;
+  min-width: 4.25rem;
+  padding: 0.5rem 0.55rem;
+  font-size: 0.8rem;
+  line-height: 1.2;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  border-radius: 8px;
+  cursor: pointer;
+  margin: 0;
+  width: auto;
+  max-width: none;
+}
+
+.admin-tab:hover {
+  color: var(--text);
+  border-color: #334155;
+}
+
+.admin-tab.active {
+  background: var(--bg);
+  color: var(--accent);
+  border-color: #475569;
+  font-weight: 600;
+}
+
+.tab-badge {
+  display: inline-block;
+  margin-left: 0.2rem;
+  min-width: 1rem;
+  padding: 0 0.3rem;
+  font-size: 0.68rem;
+  line-height: 1.35;
+  background: var(--warn);
+  color: #0f172a;
+  border-radius: 999px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.tab-badge[hidden] {
+  display: none !important;
+}
+
+[data-admin-section][hidden] {
+  display: none !important;
+}
+
 .back-home {
   display: inline-block;
   color: var(--accent);

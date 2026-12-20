@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Sistema de asistencia — Supervisor</title>
-    <link rel="stylesheet" href="/shared/styles.css?v=2" />
+    <link rel="stylesheet" href="/shared/styles.css?v=3" />
     <script>
       try {
         if (!localStorage.getItem("asist_admin_token")) location.replace("/?perfil=supervisor");
@@ -24,11 +24,11 @@
       <a href="/" class="back-home">← Volver al inicio</a>
       <p class="page-role">Sistema de asistencia</p>
       <h1>Panel supervisor</h1>
-      <p class="sub">Control de asistencia del personal en puestos remotos.</p>
+      <p class="sub">Elegí una sección en las pestañas. Solo se muestra un tema a la vez.</p>
       <div id="msg" class="msg" style="display: none"></div>
 
       <section id="panel">
-        <div class="row" style="margin-bottom: 1rem">
+        <div class="row admin-toolbar" style="margin-bottom: 1rem">
           <button type="button" id="btn-refresh">Actualizar</button>
           <button type="button" id="btn-export" class="secondary">Exportar CSV (31 días)</button>
           <button type="button" id="btn-backup" class="secondary">Respaldo completo</button>
@@ -36,7 +36,29 @@
         </div>
         <p id="persist-info" class="sub" style="margin-top: 0"></p>
 
-        <div class="card">
+        <nav class="admin-tabs" role="tablist" aria-label="Secciones del supervisor">
+          <button type="button" role="tab" class="admin-tab active" data-tab="hoy" aria-selected="true">
+            Hoy
+          </button>
+          <button type="button" role="tab" class="admin-tab" data-tab="personal" aria-selected="false">
+            Personal
+          </button>
+          <button type="button" role="tab" class="admin-tab" data-tab="lugares" aria-selected="false">
+            Lugares
+          </button>
+          <button type="button" role="tab" class="admin-tab" data-tab="encargados" aria-selected="false">
+            Encargados
+          </button>
+          <button type="button" role="tab" class="admin-tab" data-tab="rrhh" aria-selected="false">Reportes</button>
+          <button type="button" role="tab" class="admin-tab" data-tab="licencias" aria-selected="false">
+            Licencias<span class="tab-badge" id="tab-badge-licencias" hidden></span>
+          </button>
+          <button type="button" role="tab" class="admin-tab" data-tab="sistema" aria-selected="false">
+            Sistema
+          </button>
+        </nav>
+
+        <div class="card" data-admin-section="sistema">
           <h2 style="font-size: 1.05rem; margin-top: 0">Respaldo de datos</h2>
           <p class="sub">
             Descargá un archivo con lugares, personal, encargados y marcaciones. Si alguna vez se pierden datos, subí ese
@@ -46,7 +68,7 @@
           <button type="button" id="btn-restore" class="secondary">Restaurar desde archivo</button>
         </div>
 
-        <div class="card" id="share-card">
+        <div class="card" id="share-card" data-admin-section="sistema">
           <h2 style="font-size: 1.05rem; margin-top: 0">Link para el personal (compartir)</h2>
           <p class="sub">Enlace al inicio del sistema. El personal elige «Personal» e ingresa con legajo y PIN.</p>
           <p id="share-url" style="word-break: break-all; font-size: 0.9rem"></p>
@@ -56,7 +78,7 @@
           </div>
         </div>
 
-        <div class="card" id="card-ausencias">
+        <div class="card" id="card-ausencias" data-admin-section="licencias">
           <h2 style="font-size: 1.05rem; margin-top: 0">Vacaciones y licencias (etapa 2)</h2>
           <p class="sub">
             El encargado/a puede proponer fechas; vos aprobás o rechazás. Los días aprobados no cuentan como falta en los
@@ -119,7 +141,7 @@
           </div>
         </div>
 
-        <div class="card" id="card-rrhh">
+        <div class="card" id="card-rrhh" data-admin-section="rrhh">
           <h2 style="font-size: 1.05rem; margin-top: 0">Reportes RRHH (etapa 1)</h2>
           <p class="sub">
             Rankings y horas según las marcaciones reales. Días con vacaciones/licencia <strong>aprobadas</strong> no son
@@ -200,8 +222,9 @@
           </div>
         </div>
 
-        <div class="card">
+        <div class="card" data-admin-section="hoy">
           <h2 style="font-size: 1.05rem; margin-top: 0">Hoy</h2>
+          <p class="sub" style="margin-top: 0">Quién marcó entrada y salida el día de hoy.</p>
           <div class="table-wrap">
             <table>
               <thead>
@@ -219,7 +242,7 @@
           </div>
         </div>
 
-        <div class="card">
+        <div class="card" data-admin-section="lugares">
           <h2 style="font-size: 1.05rem; margin-top: 0">Lugares de trabajo</h2>
           <div id="lugares-list"></div>
           <h3 style="font-size: 0.95rem">Nuevo lugar</h3>
@@ -233,7 +256,7 @@
           <p class="sub">Para obtener lat/lng: Google Maps → clic largo en el mapa → copiar coordenadas.</p>
         </div>
 
-        <div class="card" id="edit-lugar-card" style="display: none">
+        <div class="card" id="edit-lugar-card" data-admin-section="lugares" style="display: none">
           <h2 style="font-size: 1.05rem; margin-top: 0">Editar lugar</h2>
           <input type="hidden" id="edit-l-id" />
           <div class="row">
@@ -246,7 +269,7 @@
           <button type="button" id="btn-cancel-lugar" class="secondary" style="margin-top: 0.5rem">Cancelar</button>
         </div>
 
-        <div class="card">
+        <div class="card" data-admin-section="personal">
           <h2 style="font-size: 1.05rem; margin-top: 0">Nuevo empleado</h2>
           <div class="row">
             <input id="e-legajo" placeholder="Legajo" />
@@ -264,7 +287,7 @@
           </p>
         </div>
 
-        <div class="card">
+        <div class="card" data-admin-section="personal">
           <h2 style="font-size: 1.05rem; margin-top: 0">Personal cargado</h2>
           <div class="emp-list-filters">
             <input type="search" id="emp-filter-q" placeholder="Buscar legajo o nombre…" autocomplete="off" />
@@ -289,7 +312,7 @@
           </div>
         </div>
 
-        <div class="card" id="edit-emp-card" style="display: none">
+        <div class="card" id="edit-emp-card" data-admin-section="personal" style="display: none">
           <h2 style="font-size: 1.05rem; margin-top: 0">Editar empleado</h2>
           <input type="hidden" id="edit-e-id" />
           <div class="row">
@@ -305,7 +328,7 @@
           <button type="button" id="btn-cancel-emp" class="secondary" style="margin-top: 0.5rem">Cancelar</button>
         </div>
 
-        <div class="card">
+        <div class="card" data-admin-section="encargados">
           <h2 style="font-size: 1.05rem; margin-top: 0">Encargados de área</h2>
           <p class="sub">Solo consultan asistencia de su personal. Panel: <code>/encargados/</code></p>
           <div class="row">
@@ -336,7 +359,7 @@
           </div>
         </div>
 
-        <div class="card" id="edit-enc-card" style="display: none">
+        <div class="card" id="edit-enc-card" data-admin-section="encargados" style="display: none">
           <h2 style="font-size: 1.05rem; margin-top: 0">Editar encargado</h2>
           <input type="hidden" id="edit-enc-id" />
           <div class="row">
@@ -352,7 +375,7 @@
           <button type="button" id="btn-cancel-enc" class="secondary" style="margin-top: 0.5rem">Cancelar</button>
         </div>
 
-        <div class="card">
+        <div class="card" data-admin-section="hoy">
           <h2 style="font-size: 1.05rem; margin-top: 0">Últimas marcaciones</h2>
           <div class="table-wrap">
           <table>
@@ -370,7 +393,7 @@
           </div>
         </div>
 
-        <div class="card">
+        <div class="card" data-admin-section="hoy">
           <h2 style="font-size: 1.05rem; margin-top: 0">Intentos rechazados</h2>
           <div class="table-wrap">
           <table>
@@ -402,6 +425,34 @@
 
       const msg = document.getElementById("msg");
       let shareInfo = null;
+      const ADMIN_TAB_KEY = "asist_admin_tab";
+
+      function showAdminTab(tabId) {
+        document.querySelectorAll(".admin-tab").forEach((btn) => {
+          const on = btn.dataset.tab === tabId;
+          btn.classList.toggle("active", on);
+          btn.setAttribute("aria-selected", on ? "true" : "false");
+        });
+        document.querySelectorAll("[data-admin-section]").forEach((el) => {
+          const match = el.dataset.adminSection === tabId;
+          if (!match) {
+            el.hidden = true;
+            if (el.id?.startsWith("edit-")) el.style.display = "none";
+          } else {
+            el.hidden = false;
+          }
+        });
+        try {
+          localStorage.setItem(ADMIN_TAB_KEY, tabId);
+        } catch (_) {}
+      }
+
+      document.querySelector(".admin-tabs")?.addEventListener("click", (ev) => {
+        const btn = ev.target.closest(".admin-tab");
+        if (btn?.dataset.tab) showAdminTab(btn.dataset.tab);
+      });
+
+      showAdminTab(localStorage.getItem(ADMIN_TAB_KEY) || "hoy");
 
       async function loadPersistInfo() {
         try {
@@ -535,6 +586,15 @@
           api("/api/admin/ausencias?estado=pendiente", { headers: h }),
           api("/api/admin/ausencias", { headers: h }),
         ]);
+        const badge = document.getElementById("tab-badge-licencias");
+        if (badge) {
+          if (pend.length) {
+            badge.textContent = String(pend.length);
+            badge.hidden = false;
+          } else {
+            badge.hidden = true;
+          }
+        }
         document.getElementById("tbl-aus-pend").innerHTML = pend.length
           ? pend
               .map(
@@ -867,6 +927,7 @@
           document.getElementById("edit-l-lat").value = l.lat;
           document.getElementById("edit-l-lng").value = l.lng;
           document.getElementById("edit-l-radio").value = l.radio_metros;
+          showAdminTab("lugares");
           document.getElementById("edit-lugar-card").style.display = "block";
         }
         if (tog) {
@@ -926,6 +987,7 @@
           document.getElementById("edit-e-pin").value = "";
           document.getElementById("edit-e-sector").value = e.sector || "";
           mountLugarPick("edit-e-lugares-checks", { lugares: cacheLugares, selected: e.lugar_ids || [] });
+          showAdminTab("personal");
           document.getElementById("edit-emp-card").style.display = "block";
         }
         if (tog) {
@@ -1161,6 +1223,7 @@
           document.getElementById("edit-enc-pass").value = "";
           document.getElementById("edit-enc-sector").value = enc.sector || "";
           remountEncEmpPick("edit-enc-emp-checks", enc.empleado_ids || []);
+          showAdminTab("encargados");
           document.getElementById("edit-enc-card").style.display = "block";
         }
         if (tog) {
