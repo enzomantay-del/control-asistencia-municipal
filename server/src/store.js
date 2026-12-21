@@ -296,13 +296,22 @@ export function getHorariosSector() {
 export function setHorarioSector(sector, horario) {
   const s = String(sector || "").trim();
   if (!s) return getHorariosSector();
-  if (!horario || (!horario.entrada && !horario.salida)) {
+  const sinDatos =
+    !horario ||
+    ((!horario.entrada || horario.entrada === "") &&
+      (!horario.salida || horario.salida === "") &&
+      (horario.tolerancia_minutos == null || horario.tolerancia_minutos === ""));
+  if (sinDatos) {
     delete state.horarios_sector[s];
   } else {
     state.horarios_sector[s] = {
       entrada: horario.entrada || state.parametros_rrhh.hora_entrada_default,
       salida: horario.salida || state.parametros_rrhh.hora_salida_default,
     };
+    if (horario.tolerancia_minutos != null && horario.tolerancia_minutos !== "") {
+      const t = Math.max(0, Math.min(120, Number(horario.tolerancia_minutos)));
+      state.horarios_sector[s].tolerancia_minutos = t;
+    }
   }
   saveSync();
   return getHorariosSector();

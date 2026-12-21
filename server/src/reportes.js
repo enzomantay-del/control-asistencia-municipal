@@ -46,9 +46,14 @@ function diasLaborables(desdeYmd, hastaYmd, feriadosSet) {
 function horarioEsperado(emp, parametros, horariosSector) {
   const sec = emp.sector || "";
   const h = horariosSector[sec];
+  const toleranciaSector =
+    h?.tolerancia_minutos != null && h?.tolerancia_minutos !== ""
+      ? Number(h.tolerancia_minutos)
+      : null;
   return {
     entrada: parseHoraHm(h?.entrada || parametros.hora_entrada_default),
     salida: parseHoraHm(h?.salida || parametros.hora_salida_default),
+    tolerancia_minutos: toleranciaSector,
   };
 }
 
@@ -79,7 +84,7 @@ function minutosTrabajados(entradaIso, salidaIso) {
 /**
  * @param {{ empleados: object[], marcaciones: object[], parametros_rrhh: object, horarios_sector: object, feriados: string[] }} data
  */
-export function generarReporteRrhh(data, { desde, hasta, sector = null }) {
+export function generarReporteRrhh(data, { desde, hasta, sector = null, empleado_ids = null }) {
   const desdeYmd = String(desde).slice(0, 10);
   const hastaYmd = String(hasta).slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(desdeYmd) || !/^\d{4}-\d{2}-\d{2}$/.test(hastaYmd)) {
@@ -94,6 +99,10 @@ export function generarReporteRrhh(data, { desde, hasta, sector = null }) {
 
   let empleados = (data.empleados || []).filter((e) => e.activo);
   if (sector) empleados = empleados.filter((e) => (e.sector || "") === sector);
+  if (empleado_ids?.length) {
+    const idSet = new Set(empleado_ids);
+    empleados = empleados.filter((e) => idSet.has(e.id));
+  }
 
   const laborables = diasLaborables(desdeYmd, hastaYmd, feriadosSet);
   const filas = [];
@@ -122,7 +131,8 @@ export function generarReporteRrhh(data, { desde, hasta, sector = null }) {
       }
       diasConEntrada += 1;
       const minEntrada = partesHoraLocal(par.entrada);
-      const limite = esperado.entrada + tolerancia;
+      const tolEmp = esperado.tolerancia_minutos ?? tolerancia;
+      const limite = esperado.entrada + tolEmp;
       if (minEntrada <= limite) diasPuntuales += 1;
       else diasTarde += 1;
       minutosTotales += minutosTrabajados(par.entrada, par.salida);

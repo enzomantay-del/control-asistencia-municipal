@@ -2,9 +2,14 @@
 <html lang="es">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f172a" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Encargado" />
+    <link rel="manifest" href="/encargados/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/empleado/icon.svg" />
     <title>Sistema de asistencia — Encargado</title>
-    <link rel="stylesheet" href="/shared/styles.css?v=2" />
+    <link rel="stylesheet" href="/shared/styles.css?v=3" />
     <script>
       try {
         if (!localStorage.getItem("asist_encargado_token")) location.replace("/?perfil=encargado");
@@ -33,6 +38,47 @@
         <div class="row" style="margin-bottom: 1rem">
           <button type="button" id="btn-refresh">Actualizar</button>
           <button type="button" id="btn-logout" class="secondary">Salir</button>
+        </div>
+
+        <div class="card install-hint" style="background: #0f172a">
+          <p class="sub" style="margin: 0 0 0.5rem">
+            <strong>Acceso directo:</strong> agregá el ícono al celular para entrar rápido a este panel.
+          </p>
+          <button type="button" id="btn-install-pwa" class="secondary" style="display: none">Instalar en el celular</button>
+          <p id="ios-install-hint" class="sub" style="display: none; margin: 0.35rem 0 0; font-size: 0.85rem">
+            iPhone: <strong>Compartir → Agregar a pantalla de inicio</strong>.
+          </p>
+        </div>
+
+        <div class="card">
+          <h2 style="font-size: 1.05rem; margin-top: 0">Alertas de tu equipo</h2>
+          <p id="enc-alertas-meta" class="sub" style="margin-top: 0"></p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Nombre</th><th>Alerta</th></tr></thead>
+              <tbody id="tbl-enc-alertas"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 style="font-size: 1.05rem; margin-top: 0">Reportes de tu equipo</h2>
+          <p class="sub">Horas y asistencia solo del personal a tu cargo.</p>
+          <label>Período</label>
+          <select id="enc-rep-periodo">
+            <option value="mes">Mes actual</option>
+            <option value="semana">Semana actual</option>
+          </select>
+          <button type="button" id="btn-enc-rep" style="margin-top: 0.5rem">Ver reportes</button>
+          <p id="enc-rep-meta" class="sub"></p>
+          <div class="table-wrap" style="margin-top: 0.75rem">
+            <table>
+              <thead>
+                <tr><th>Nombre</th><th>Horas</th><th>% asist.</th><th>Faltas injust.</th></tr>
+              </thead>
+              <tbody id="tbl-enc-rep"></tbody>
+            </table>
+          </div>
         </div>
 
         <div class="card">
@@ -122,6 +168,7 @@
     </div>
     <script type="module">
       import { api, apiBase, authHeaders, clearToken } from "/shared/api.js";
+      import { initPwaInstall } from "/shared/pwa-install.js?v=1";
       import { fmtDateTime as fmt } from "/shared/datetime.js?v=1";
       const badge = (est) => {
         const m = {
@@ -214,6 +261,39 @@
         }
       });
 
+      async function loadEncAlertas() {
+        const d = await api("/api/encargado/alertas", { headers: authHeaders("encargado") });
+        document.getElementById("enc-alertas-meta").textContent = d.dia_laborable
+          ? `Hoy: ${d.resumen.total} avisos`
+          : "Hoy no es día laborable.";
+        const badge = (t) => {
+          const m = { sin_entrada: ["bad", "Sin entrada"], llegada_tarde: ["warn", "Tarde"], en_turno: ["ok", "En turno"], sin_salida_ayer: ["warn", "Sin salida ayer"] };
+          const [c, l] = m[t] || ["bad", t];
+          return `<span class="badge ${c}">${l}</span>`;
+        };
+        document.getElementById("tbl-enc-alertas").innerHTML = d.alertas.length
+          ? d.alertas.map((a) => `<tr><td>${a.nombre}</td><td>${badge(a.tipo)} ${a.mensaje}</td></tr>`).join("")
+          : `<tr><td colspan="2" class="sub">Sin alertas.</td></tr>`;
+      }
+
+      async function loadEncReportes() {
+        const periodo = document.getElementById("enc-rep-periodo").value;
+        const rep = await api(`/api/encargado/reportes/resumen?periodo=${periodo}`, {
+          headers: authHeaders("encargado"),
+        });
+        document.getElementById("enc-rep-meta").textContent = `${rep.desde} a ${rep.hasta} · ${rep.dias_laborables_en_periodo} días laborables`;
+        const filas = [...rep.filas].sort((a, b) => b.horas_trabajadas - a.horas_trabajadas);
+        document.getElementById("tbl-enc-rep").innerHTML = filas
+          .map(
+            (r) => `<tr>
+          <td>${r.nombre}</td><td>${r.horas_trabajadas}</td>
+          <td>${r.pct_asistencia}%</td><td>${r.faltas_sin_marca}</td></tr>`
+          )
+          .join("");
+      }
+
+      document.getElementById("btn-enc-rep").onclick = () => loadEncReportes().catch((e) => alert(e.message));
+
       async function loadAll() {
         const [hoy, marc] = await Promise.all([
           api("/api/encargado/hoy", { headers: authHeaders("encargado") }),
@@ -238,7 +318,8 @@
           .join("");
       }
 
-      document.getElementById("btn-refresh").onclick = () => Promise.all([loadAll(), loadAusencias()]);
+      document.getElementById("btn-refresh").onclick = () =>
+        Promise.all([loadAll(), loadAusencias(), loadEncAlertas(), loadEncReportes()]);
       document.getElementById("btn-logout").onclick = async () => {
         try {
           await api("/api/encargado/logout", { method: "POST", headers: authHeaders("encargado") });
@@ -250,7 +331,9 @@
 
       const nom = localStorage.getItem("asist_enc_nombre");
       if (nom) document.getElementById("enc-nombre").textContent = nom;
-      Promise.all([loadAll(), loadAusencias()]).catch(() => {
+      initPwaInstall({ buttonId: "btn-install-pwa", iosHintId: "ios-install-hint", swUrl: "/sw.js" });
+
+      Promise.all([loadAll(), loadAusencias(), loadEncAlertas(), loadEncReportes()]).catch(() => {
         clearToken("encargado");
         localStorage.removeItem("asist_enc_nombre");
         location.href = "/?perfil=encargado";

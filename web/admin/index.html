@@ -184,6 +184,24 @@
           <label>Feriados (una fecha por línea, AAAA-MM-DD)</label>
           <textarea id="rrhh-feriados" rows="3" style="width: 100%; max-width: 28rem"></textarea>
           <button type="button" id="btn-rrhh-save" class="secondary">Guardar parámetros</button>
+          <h3 style="font-size: 0.95rem; margin-top: 1.25rem">Horario por sector</h3>
+          <p class="sub" style="margin-top: 0">
+            Entrada, salida y tolerancia propia por área. Si la tolerancia queda vacía, se usa la general.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Sector</th>
+                  <th>Entrada</th>
+                  <th>Salida</th>
+                  <th>Tolerancia (min)</th>
+                </tr>
+              </thead>
+              <tbody id="tbl-horarios-sector"></tbody>
+            </table>
+          </div>
+          <button type="button" id="btn-horarios-sector" class="secondary">Guardar horarios por sector</button>
           <h3 style="font-size: 0.95rem; margin-top: 1rem">Más puntuales (entrada a horario)</h3>
           <div class="table-wrap">
             <table>
@@ -227,6 +245,23 @@
                 </tr>
               </thead>
               <tbody id="tbl-rrhh-horas"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card" data-admin-section="hoy">
+          <h2 style="font-size: 1.05rem; margin-top: 0">Alertas del día</h2>
+          <p id="alertas-meta" class="sub" style="margin-top: 0"></p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Nombre</th>
+                  <th>Sector</th>
+                  <th>Alerta</th>
+                </tr>
+              </thead>
+              <tbody id="tbl-alertas"></tbody>
             </table>
           </div>
         </div>
@@ -462,13 +497,83 @@
         try {
           localStorage.setItem(ADMIN_TAB_KEY, tabId);
         } catch (_) {}
-        if (tabId === "hoy") loadAll().catch(() => {});
+        if (tabId === "hoy") Promise.all([loadAll(), loadAlertas()]).catch(() => {});
         if (tabId === "rrhh") loadReportes().catch(() => {});
         if (tabId === "licencias") loadAusencias().catch(() => {});
       }
 
       async function refreshSupervisorPanel() {
-        await Promise.all([loadAll(), loadReportes(), loadAusencias()]);
+        await Promise.all([loadAll(), loadReportes(), loadAusencias(), loadAlertas()]);
+      }
+
+      async function loadAlertas() {
+        try {
+          const d = await api("/api/admin/alertas", { headers: authHeaders("admin") });
+          const meta = document.getElementById("alertas-meta");
+          if (!d.dia_laborable) {
+            meta.textContent = `Hoy (${d.hoy}) no es día laborable — sin alertas de horario.`;
+            document.getElementById("tbl-alertas").innerHTML =
+              `<tr><td colspan="3" class="sub">Feriado o fin de semana.</td></tr>`;
+            return;
+          }
+          meta.textContent = `Hoy ${d.hoy}: ${d.resumen.total} avisos · sin entrada: ${d.resumen.sin_entrada} · tarde: ${d.resumen.tarde} · en turno: ${d.resumen.en_turno}`;
+          const badge = (t) => {
+            const m = {
+              sin_entrada: ["bad", "Sin entrada"],
+              llegada_tarde: ["warn", "Tarde"],
+              en_turno: ["ok", "En turno"],
+              sin_salida_ayer: ["warn", "Sin salida ayer"],
+            };
+            const [c, l] = m[t] || ["bad", t];
+            return `<span class="badge ${c}">${l}</span>`;
+          };
+          document.getElementById("tbl-alertas").innerHTML = d.alertas.length
+            ? d.alertas
+                .map(
+                  (a) => `<tr>
+              <td>${a.nombre}</td><td>${a.sector || "—"}</td>
+              <td>${badge(a.tipo)} ${a.mensaje}</td></tr>`
+                )
+                .join("")
+            : `<tr><td colspan="3" class="sub">Sin alertas por ahora.</td></tr>`;
+        } catch (_) {}
+      }
+
+      function renderHorariosSector(sectores, horarios) {
+        const tbody = document.getElementById("tbl-horarios-sector");
+        if (!tbody) return;
+        tbody.innerHTML = sectores
+          .map((sec) => {
+            const h = horarios[sec] || {};
+            const esc = (s) => String(s).replace(/"/g, "&quot;");
+            return `<tr data-sector="${esc(sec)}">
+            <td>${sec}</td>
+            <td><input class="hs-entrada" style="max-width:5rem" placeholder="08:00" value="${h.entrada || ""}" /></td>
+            <td><input class="hs-salida" style="max-width:5rem" placeholder="16:00" value="${h.salida || ""}" /></td>
+            <td><input class="hs-tol" type="number" min="0" max="120" style="max-width:4rem" placeholder="—" value="${h.tolerancia_minutos ?? ""}" /></td>
+            </tr>`;
+          })
+          .join("");
+      }
+
+      function collectHorariosSector() {
+        const out = {};
+        document.querySelectorAll("#tbl-horarios-sector tr[data-sector]").forEach((tr) => {
+          const sec = tr.dataset.sector;
+          const entrada = tr.querySelector(".hs-entrada")?.value.trim();
+          const salida = tr.querySelector(".hs-salida")?.value.trim();
+          const tol = tr.querySelector(".hs-tol")?.value;
+          if (!entrada && !salida && tol === "") {
+            out[sec] = null;
+          } else {
+            out[sec] = {
+              entrada: entrada || undefined,
+              salida: salida || undefined,
+              tolerancia_minutos: tol === "" ? undefined : Number(tol),
+            };
+          }
+        });
+        return out;
       }
 
       document.querySelector(".admin-tabs")?.addEventListener("click", (ev) => {
@@ -555,13 +660,36 @@
 
       async function loadRrhhConfig() {
         try {
-          const d = await api("/api/admin/parametros-rrhh", { headers: authHeaders("admin") });
+          const [d, sectores] = await Promise.all([
+            api("/api/admin/parametros-rrhh", { headers: authHeaders("admin") }),
+            api("/api/admin/sectores", { headers: authHeaders("admin") }),
+          ]);
           document.getElementById("rrhh-entrada").value = d.parametros?.hora_entrada_default || "08:00";
           document.getElementById("rrhh-salida").value = d.parametros?.hora_salida_default || "16:00";
           document.getElementById("rrhh-tol").value = d.parametros?.tolerancia_minutos ?? 15;
           document.getElementById("rrhh-feriados").value = (d.feriados || []).join("\n");
+          renderHorariosSector(sectores, d.horarios_sector || {});
         } catch (_) {}
       }
+
+      document.getElementById("btn-horarios-sector").onclick = async () => {
+        const btn = document.getElementById("btn-horarios-sector");
+        try {
+          const horarios_sector = collectHorariosSector();
+          for (const [sec, h] of Object.entries(horarios_sector)) {
+            if (h === null) horarios_sector[sec] = { entrada: "", salida: "", tolerancia_minutos: "" };
+          }
+          await api("/api/admin/parametros-rrhh", {
+            method: "PUT",
+            headers: authHeaders("admin"),
+            body: JSON.stringify({ horarios_sector }),
+          });
+          flashNear(btn, "Horarios por sector guardados.", "ok", 1500);
+          await Promise.all([loadReportes(), loadAlertas()]);
+        } catch (e) {
+          flashNear(btn, e.message, "err", 3500);
+        }
+      };
 
       async function loadReportes() {
         const periodo = document.getElementById("rep-periodo").value;

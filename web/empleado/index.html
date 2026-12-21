@@ -12,7 +12,7 @@
         if (!localStorage.getItem("asist_emp_token")) location.replace("/?perfil=personal");
       } catch (_) {}
     </script>
-    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="manifest" href="/empleado/manifest.webmanifest" />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <title>Sistema de asistencia — Personal</title>
@@ -38,6 +38,18 @@
       <div id="msg" class="msg" style="display: none"></div>
 
       <section id="app-view">
+        <div class="card install-hint" style="background: #0f172a">
+          <p class="sub" style="margin: 0 0 0.5rem">
+            <strong>Acceso directo:</strong> agregá el ícono <strong>«Asistencia»</strong> al escritorio del celular para no
+            buscar el link cada día.
+          </p>
+          <button type="button" id="btn-install-pwa" class="secondary" style="display: none; margin-bottom: 0.35rem">
+            Instalar en el celular
+          </button>
+          <p id="ios-install-hint" class="sub" style="display: none; margin: 0; font-size: 0.85rem">
+            <strong>iPhone:</strong> tocá <strong>Compartir → Agregar a pantalla de inicio</strong>.
+          </p>
+        </div>
         <div class="card">
           <div id="emp-nombre" style="font-weight: 600"></div>
           <div id="emp-lugar" class="sub" style="margin: 0"></div>
@@ -84,6 +96,7 @@
 
     <script type="module">
       import { api, apiBase, authHeaders, clearToken, deviceId } from "/shared/api.js";
+      import { initPwaInstall } from "/shared/pwa-install.js?v=1";
       import { fmtDateTime } from "/shared/datetime.js?v=1";
 
       const msg = document.getElementById("msg");
@@ -294,9 +307,7 @@
         location.href = "/?perfil=personal";
       });
 
-      if ("serviceWorker" in navigator) {
-        navigator.serviceWorker.register("sw.js").catch(() => {});
-      }
+      initPwaInstall({ buttonId: "btn-install-pwa", iosHintId: "ios-install-hint", swUrl: "/sw.js" });
     </script>
   </body>
 </html>

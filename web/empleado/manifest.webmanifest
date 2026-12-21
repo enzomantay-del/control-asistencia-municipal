@@ -1,14 +1,14 @@
 {
-  "name": "Sistema de asistencia",
+  "name": "Asistencia — Personal",
   "short_name": "Asistencia",
-  "id": "/",
-  "start_url": "/?perfil=personal",
-  "scope": "/",
+  "id": "/empleado/",
+  "start_url": "/empleado/",
+  "scope": "/empleado/",
   "display": "standalone",
   "background_color": "#0f172a",
   "theme_color": "#0f172a",
   "lang": "es-AR",
-  "description": "Marcá entrada y salida en tu puesto con tu legajo y PIN.",
+  "description": "Marcá entrada y salida con legajo y PIN.",
   "icons": [
     {
       "src": "/empleado/icon.svg",

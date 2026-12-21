@@ -1,0 +1,20 @@
+{
+  "name": "Asistencia — Encargado",
+  "short_name": "Encargado",
+  "id": "/encargados/",
+  "start_url": "/encargados/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "lang": "es-AR",
+  "description": "Consulta de asistencia de tu equipo.",
+  "icons": [
+    {
+      "src": "/empleado/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

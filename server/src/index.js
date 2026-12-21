@@ -24,6 +24,7 @@ import {
   setFeriados,
 } from "./db.js";
 import { generarReporteRrhh, rangoMesActual, rangoSemanaActual } from "./reportes.js";
+import { generarAlertas } from "./alertas.js";
 import {
   TIPOS_AUSENCIA,
   ausenciaActivaEnFecha,
@@ -437,6 +438,11 @@ app.put("/api/admin/parametros-rrhh", authAdmin, (req, res) => {
     horarios_sector: getHorariosSector(),
     feriados: snap.feriados || [],
   });
+});
+
+app.get("/api/admin/alertas", authAdmin, (req, res) => {
+  const snap = snapshotState();
+  res.json(generarAlertas(snap, { max: 100 }));
 });
 
 app.get("/api/admin/reportes/resumen", authAdmin, (req, res) => {
@@ -910,6 +916,30 @@ app.post("/api/encargado/logout", authEncargado, (req, res) => {
   res.json({ ok: true });
 });
 
+app.get("/api/encargado/alertas", authEncargado, (req, res) => {
+  const ids = req.encargado.empleado_ids || [];
+  const snap = snapshotState();
+  res.json(generarAlertas(snap, { empleado_ids: ids, max: 60 }));
+});
+
+app.get("/api/encargado/reportes/resumen", authEncargado, (req, res) => {
+  try {
+    let { desde, hasta } = req.query;
+    if (req.query.periodo === "semana") ({ desde, hasta } = rangoSemanaActual());
+    else if (req.query.periodo === "mes") ({ desde, hasta } = rangoMesActual());
+    if (!desde || !hasta) ({ desde, hasta } = rangoMesActual());
+    const snap = snapshotState();
+    const rep = generarReporteRrhh(snap, {
+      desde,
+      hasta,
+      empleado_ids: req.encargado.empleado_ids || [],
+    });
+    res.json(rep);
+  } catch (e) {
+    res.status(400).json({ detail: e.message || "No se pudo generar el reporte" });
+  }
+});
+
 app.get("/api/encargado/hoy", authEncargado, (req, res) => {
   const ids = new Set(req.encargado.empleado_ids || []);
   const lista = store.empleados.filter((e) => ids.has(e.id));
@@ -1034,6 +1064,12 @@ app.get("/shared/logo-municipalidad.png", (_req, res) => {
 
 app.get("/manifest.webmanifest", (_req, res) => {
   res.sendFile(join(WEB, "manifest.webmanifest"));
+});
+app.get("/empleado/manifest.webmanifest", (_req, res) => {
+  res.sendFile(join(WEB, "empleado", "manifest.webmanifest"));
+});
+app.get("/encargados/manifest.webmanifest", (_req, res) => {
+  res.sendFile(join(WEB, "encargados", "manifest.webmanifest"));
 });
 app.get("/sw.js", (_req, res) => {
   res.type("application/javascript").sendFile(join(WEB, "sw.js"));

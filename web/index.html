@@ -51,6 +51,9 @@
           <button type="button" id="btn-install-pwa" class="secondary" style="display: none; margin-bottom: 0">
             Instalar en el celular
           </button>
+          <p id="ios-install-hint" class="sub" style="display: none; margin: 0.5rem 0 0; font-size: 0.85rem">
+            <strong>iPhone:</strong> <strong>Compartir → Agregar a pantalla de inicio</strong> (ícono «Asistencia»).
+          </p>
         </div>
         <label for="p-legajo">Legajo</label>
         <input id="p-legajo" autocomplete="username" placeholder="Ej. 00001" />
@@ -91,6 +94,7 @@
     </div>
     <script type="module">
       import { api, clearToken, deviceId, getToken, setToken } from "/shared/api.js";
+      import { initPwaInstall } from "/shared/pwa-install.js?v=1";
 
       const msgEl = document.getElementById("portal-msg");
       const panels = {
@@ -175,24 +179,7 @@
         }
       };
 
-      let deferredInstall = null;
-      window.addEventListener("beforeinstallprompt", (e) => {
-        e.preventDefault();
-        deferredInstall = e;
-        const b = document.getElementById("btn-install-pwa");
-        if (b) b.style.display = "block";
-      });
-      document.getElementById("btn-install-pwa").onclick = async () => {
-        if (!deferredInstall) return;
-        deferredInstall.prompt();
-        await deferredInstall.userChoice;
-        deferredInstall = null;
-        document.getElementById("btn-install-pwa").style.display = "none";
-      };
-
-      if ("serviceWorker" in navigator) {
-        navigator.serviceWorker.register("/sw.js").catch(() => {});
-      }
+      initPwaInstall({ buttonId: "btn-install-pwa", iosHintId: "ios-install-hint", swUrl: "/sw.js" });
 
       document.getElementById("btn-login-supervisor").onclick = async () => {
         msgEl.style.display = "none";

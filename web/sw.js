@@ -1,4 +1,4 @@
-const CACHE = "asist-v9";
+const CACHE = "asist-v10";
 
 self.addEventListener("install", (e) => {
   self.skipWaiting();
