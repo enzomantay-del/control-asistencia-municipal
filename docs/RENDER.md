@@ -15,11 +15,14 @@ En el **plan free**, cada **redeploy** o reinicio borraba el archivo de datos de
 4. **Manual Deploy** → **Deploy latest commit** (cada vez que subimos cambios a GitHub).
 5. Abrí `https://asistencia-municipal.onrender.com/health` y verificá:
    - `"kind":"postgres"` en persistencia.
-   - `"ui_admin":{"panel_pestanas":true,...}` cuando el panel nuevo esté desplegado.
+   - `"ui_admin":{"panel_pestanas":true,...}` cuando el panel supervisor nuevo esté desplegado.
+   - `"ui_encargado":{"historial_expandible":true,"hoy_debajo_alertas":true,...}` para el panel encargado (Últimos días + «Ver más días»).
 
 ## Si no ves cambios en el navegador (F5 no alcanza)
 
-Render **no siempre despliega solo** al hacer push. Entrá a [Render Dashboard](https://dashboard.render.com) → servicio **asistencia-municipal** → **Manual Deploy** → **Deploy latest commit**. Esperá 2–3 minutos y abrí `/health`. Si `panel_pestanas` es `false`, el servidor sigue en una versión vieja.
+Render **no siempre despliega solo** al hacer push. Entrá a [Render Dashboard](https://dashboard.render.com) → servicio **asistencia-municipal** → **Manual Deploy** → **Deploy latest commit**. Esperá 2–3 minutos y abrí `/health` o `/api/public/version`. Si `ui_encargado.historial_expandible` es `false`, producción sigue sin el panel encargado nuevo (aunque GitHub ya tenga el código).
+
+En el panel encargado, al final de la página aparece una línea **«Versión en servidor»** que avisa si hace falta ese deploy.
 
 Volvé a cargar empleados y lugares (los anteriores en disco efímero no se pueden recuperar salvo que tengas un **respaldo JSON** del panel).
 

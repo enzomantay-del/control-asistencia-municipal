@@ -70,6 +70,28 @@ function adminUiInfo() {
   }
 }
 
+function encargadoUiInfo() {
+  try {
+    const html = readFileSync(join(WEB, "encargados", "index.html"), "utf8");
+    const iAlert = html.indexOf("Alertas de tu equipo");
+    const iHoy = html.indexOf('id="tbl-hoy"');
+    return {
+      hoy_debajo_alertas: iAlert >= 0 && iHoy > iAlert,
+      historial_expandible: html.includes("marc-range-hint"),
+      paneles_colapsables: html.includes("portal-panel"),
+    };
+  } catch {
+    return { hoy_debajo_alertas: false, historial_expandible: false, paneles_colapsables: false };
+  }
+}
+
+function deployMeta() {
+  return {
+    git_commit: process.env.RENDER_GIT_COMMIT || null,
+    git_branch: process.env.RENDER_GIT_BRANCH || null,
+  };
+}
+
 function sendWebHtml(res, ...segments) {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
   res.setHeader("Pragma", "no-cache");
@@ -83,7 +105,7 @@ app.use(express.json({ limit: "3mb" }));
 
 app.use((req, res, next) => {
   if (!req.path.startsWith("/api/")) return next();
-  if (req.path === "/api/public/info") return next();
+  if (req.path === "/api/public/info" || req.path === "/api/public/version") return next();
   if (!isStoreReady()) {
     return res.status(503).json({ detail: "Sistema iniciando. Esperá unos segundos y actualizá." });
   }
@@ -107,6 +129,15 @@ app.get("/api/public/info", (req, res) => {
       "2) Chrome → menú ⋮ → «Instalar aplicación» o «Agregar a pantalla de inicio» (ícono «Asistencia»).\n" +
       "3) Entrá siempre por ese ícono, elegí «Personal» y usá tu legajo y PIN (cada uno el suyo).\n" +
       portal,
+  });
+});
+
+app.get("/api/public/version", (_req, res) => {
+  res.json({
+    service: "asistencia-municipal",
+    deploy: deployMeta(),
+    ui_admin: adminUiInfo(),
+    ui_encargado: encargadoUiInfo(),
   });
 });
 
@@ -255,11 +286,9 @@ app.get("/health", (_req, res) => {
     persistence: persistenceInfo(),
     empleados: store.empleados.length,
     lugares: store.lugares.length,
-    deploy: {
-      git_commit: process.env.RENDER_GIT_COMMIT || null,
-      git_branch: process.env.RENDER_GIT_BRANCH || null,
-    },
+    deploy: deployMeta(),
     ui_admin: adminUiInfo(),
+    ui_encargado: encargadoUiInfo(),
   });
 });
 

@@ -168,6 +168,8 @@
             iPhone: <strong>Compartir → Agregar a pantalla de inicio</strong>.
           </p>
         </details>
+
+        <p id="enc-build-info" class="sub" style="margin-top: 1.25rem; font-size: 0.8rem; opacity: 0.85"></p>
       </section>
     </div>
     <script type="module">
@@ -387,6 +389,21 @@
       const nom = localStorage.getItem("asist_enc_nombre");
       if (nom) document.getElementById("enc-nombre").textContent = nom;
       initPwaInstall({ buttonId: "btn-install-pwa", iosHintId: "ios-install-hint", swUrl: "/sw.js" });
+
+      fetch(`${apiBase}/api/public/version`)
+        .then((r) => r.json())
+        .then((v) => {
+          const c = v.deploy?.git_commit;
+          const short = c ? String(c).slice(0, 7) : "?";
+          const u = v.ui_encargado || {};
+          const ok = u.historial_expandible && u.hoy_debajo_alertas;
+          const el = document.getElementById("enc-build-info");
+          if (!el) return;
+          el.textContent = ok
+            ? `Versión en servidor: ${short} (panel actualizado).`
+            : `Versión en servidor: ${short} — panel desactualizado: pedí al supervisor que haga Deploy latest commit en Render.`;
+        })
+        .catch(() => {});
 
       Promise.all([loadAll(), loadAusencias(), loadEncAlertas(), loadEncReportes()]).catch(() => {
         clearToken("encargado");
