@@ -40,16 +40,6 @@
           <button type="button" id="btn-logout" class="secondary">Salir</button>
         </div>
 
-        <div class="card install-hint" style="background: #0f172a">
-          <p class="sub" style="margin: 0 0 0.5rem">
-            <strong>Acceso directo:</strong> agregá el ícono al celular para entrar rápido a este panel.
-          </p>
-          <button type="button" id="btn-install-pwa" class="secondary" style="display: none">Instalar en el celular</button>
-          <p id="ios-install-hint" class="sub" style="display: none; margin: 0.35rem 0 0; font-size: 0.85rem">
-            iPhone: <strong>Compartir → Agregar a pantalla de inicio</strong>.
-          </p>
-        </div>
-
         <div class="card">
           <h2 style="font-size: 1.05rem; margin-top: 0">Alertas de tu equipo</h2>
           <p id="enc-alertas-meta" class="sub" style="margin-top: 0"></p>
@@ -62,7 +52,48 @@
         </div>
 
         <div class="card">
-          <h2 style="font-size: 1.05rem; margin-top: 0">Reportes de tu equipo</h2>
+          <h2 style="font-size: 1.05rem; margin-top: 0">Hoy</h2>
+          <p class="sub" style="margin-top: 0">Asistencia del día de tu personal.</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Nombre</th>
+                  <th>Entrada</th>
+                  <th>Salida</th>
+                  <th>Lugar</th>
+                  <th>Estado</th>
+                </tr>
+              </thead>
+              <tbody id="tbl-hoy"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 style="font-size: 1.05rem; margin-top: 0">Últimos días</h2>
+          <p id="marc-range-hint" class="sub" style="margin-top: 0"></p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Hora</th>
+                  <th>Nombre</th>
+                  <th>Tipo</th>
+                  <th>Lugar</th>
+                </tr>
+              </thead>
+              <tbody id="tbl-marc"></tbody>
+            </table>
+          </div>
+          <button type="button" id="btn-marc-more" class="secondary" style="display: none; margin-top: 0.5rem">
+            Ver más días
+          </button>
+        </div>
+
+        <details class="card portal-panel">
+          <summary><span class="portal-role">Reportes de tu equipo</span><span class="portal-hint">Mes o semana</span></summary>
+          <h2 style="font-size: 1.05rem; margin-top: 0.75rem; display: none">Reportes de tu equipo</h2>
           <p class="sub">Horas y asistencia solo del personal a tu cargo.</p>
           <label>Período</label>
           <select id="enc-rep-periodo">
@@ -79,10 +110,10 @@
               <tbody id="tbl-enc-rep"></tbody>
             </table>
           </div>
-        </div>
+        </details>
 
-        <div class="card">
-          <h2 style="font-size: 1.05rem; margin-top: 0">Vacaciones y licencias</h2>
+        <details class="card portal-panel">
+          <summary><span class="portal-role">Vacaciones y licencias</span><span class="portal-hint">Enviar al supervisor</span></summary>
           <p class="sub">
             Proponé fechas de vacaciones o licencia para tu personal. El supervisor debe aprobarlas para que cuenten en el
             sistema.
@@ -126,44 +157,18 @@
               <tbody id="tbl-aus"></tbody>
             </table>
           </div>
-        </div>
+        </details>
 
-        <div class="card">
-          <h2 style="font-size: 1.05rem; margin-top: 0">Hoy</h2>
-          <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Legajo</th>
-                <th>Nombre</th>
-                <th>Entrada</th>
-                <th>Salida</th>
-                <th>Lugar</th>
-                <th>Estado</th>
-              </tr>
-            </thead>
-            <tbody id="tbl-hoy"></tbody>
-          </table>
-          </div>
-        </div>
-
-        <div class="card">
-          <h2 style="font-size: 1.05rem; margin-top: 0">Últimos días</h2>
-          <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Hora</th>
-                <th>Legajo</th>
-                <th>Nombre</th>
-                <th>Tipo</th>
-                <th>Lugar</th>
-              </tr>
-            </thead>
-            <tbody id="tbl-marc"></tbody>
-          </table>
-          </div>
-        </div>
+        <details class="card portal-panel install-hint" style="background: #0f172a">
+          <summary><span class="portal-role">Acceso directo en el celular</span><span class="portal-hint">Ícono en pantalla</span></summary>
+          <p class="sub" style="margin: 0.75rem 0 0.5rem">
+            Instalá el ícono para abrir este panel sin buscar el link.
+          </p>
+          <button type="button" id="btn-install-pwa" class="secondary" style="display: none">Instalar en el celular</button>
+          <p id="ios-install-hint" class="sub" style="display: none; margin: 0.35rem 0 0; font-size: 0.85rem">
+            iPhone: <strong>Compartir → Agregar a pantalla de inicio</strong>.
+          </p>
+        </details>
       </section>
     </div>
     <script type="module">
@@ -294,28 +299,79 @@
 
       document.getElementById("btn-enc-rep").onclick = () => loadEncReportes().catch((e) => alert(e.message));
 
+      const TZ = "America/Argentina/Cordoba";
+      function fechaMarcYmd(iso) {
+        return new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date(iso));
+      }
+
+      let cacheMarc = [];
+      let marcExpanded = false;
+
+      function renderMarcaciones() {
+        const diasUnicos = [];
+        for (const m of cacheMarc) {
+          const d = fechaMarcYmd(m.hora);
+          if (!diasUnicos.includes(d)) diasUnicos.push(d);
+        }
+        diasUnicos.sort().reverse();
+        const visibles = marcExpanded ? diasUnicos : diasUnicos.slice(0, 2);
+        const setVis = new Set(visibles);
+        const rows = cacheMarc.filter((m) => setVis.has(fechaMarcYmd(m.hora)));
+
+        const hint = document.getElementById("marc-range-hint");
+        const btnMore = document.getElementById("btn-marc-more");
+        if (!diasUnicos.length) {
+          hint.textContent = "Sin marcaciones recientes.";
+          btnMore.style.display = "none";
+        } else if (marcExpanded) {
+          hint.textContent = `Mostrando ${diasUnicos.length} días con actividad (hasta 14 días atrás).`;
+          btnMore.textContent = "Ver solo últimos 2 días";
+          btnMore.style.display = diasUnicos.length > 2 ? "block" : "none";
+        } else {
+          const n = Math.min(2, diasUnicos.length);
+          hint.textContent =
+            n === 1
+              ? `Mostrando marcaciones del ${diasUnicos[0]}.`
+              : `Mostrando marcaciones del ${diasUnicos[0]} y ${diasUnicos[1]}.`;
+          btnMore.style.display = diasUnicos.length > 2 ? "block" : "none";
+          btnMore.textContent = `Ver más días (${diasUnicos.length - 2} más)`;
+        }
+
+        document.getElementById("tbl-marc").innerHTML = rows.length
+          ? rows
+              .map(
+                (m) => `<tr>
+          <td>${fmt(m.hora)}</td>
+          <td>${m.nombre || m.legajo}${m.nombre && m.legajo ? `<br/><span class="sub">${m.legajo}</span>` : ""}</td>
+          <td>${m.tipo}</td><td>${m.lugar || "—"}</td></tr>`
+              )
+              .join("")
+          : `<tr><td colspan="4" class="sub">Nada en el período visible.</td></tr>`;
+      }
+
+      document.getElementById("btn-marc-more").onclick = () => {
+        marcExpanded = !marcExpanded;
+        renderMarcaciones();
+      };
+
       async function loadAll() {
         const [hoy, marc] = await Promise.all([
           api("/api/encargado/hoy", { headers: authHeaders("encargado") }),
           api("/api/encargado/marcaciones?dias=14", { headers: authHeaders("encargado") }),
         ]);
-        document.getElementById("tbl-hoy").innerHTML = hoy
-          .map(
-            (r) => `<tr>
-          <td>${r.legajo}</td><td>${r.nombre}</td>
+        document.getElementById("tbl-hoy").innerHTML = hoy.length
+          ? hoy
+              .map(
+                (r) => `<tr>
+          <td>${r.nombre}${r.legajo ? `<br/><span class="sub">${r.legajo}</span>` : ""}</td>
           <td>${fmt(r.entrada)}</td><td>${fmt(r.salida)}</td>
           <td>${r.lugar_entrada || "—"}</td>
           <td>${badge(r.estado)}${r.ausencia_tipo ? `<br/><span class="sub">${r.ausencia_tipo}</span>` : ""}</td></tr>`
-          )
-          .join("");
-        document.getElementById("tbl-marc").innerHTML = marc
-          .slice(0, 80)
-          .map(
-            (m) => `<tr>
-          <td>${fmt(m.hora)}</td><td>${m.legajo}</td><td>${m.nombre}</td>
-          <td>${m.tipo}</td><td>${m.lugar || "—"}</td></tr>`
-          )
-          .join("");
+              )
+              .join("")
+          : `<tr><td colspan="5" class="sub">Sin personal asignado o sin datos.</td></tr>`;
+        cacheMarc = marc;
+        renderMarcaciones();
       }
 
       document.getElementById("btn-refresh").onclick = () =>
