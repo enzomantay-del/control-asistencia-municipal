@@ -150,7 +150,8 @@
           <h2 style="font-size: 1.05rem; margin-top: 0">Reportes RRHH (etapa 1)</h2>
           <p class="sub">
             Rankings y horas según las marcaciones reales. Días con vacaciones/licencia <strong>aprobadas</strong> no son
-            falta. Sábados, domingos y feriados no cuentan como laborables.
+            falta. Los días laborables y el horario de entrada son <strong>por cada agente</strong> (panel encargado →
+            Jornadas del personal, o al editar empleado acá).
           </p>
           <div class="row" style="flex-wrap: wrap; align-items: flex-end; gap: 0.5rem">
             <label style="min-width: 7rem"
@@ -186,16 +187,21 @@
           <button type="button" id="btn-rrhh-save" class="secondary">Guardar parámetros</button>
           <h3 style="font-size: 0.95rem; margin-top: 1.25rem">Horario por sector</h3>
           <p class="sub" style="margin-top: 0">
-            Entrada, salida y tolerancia propia por área. Si la tolerancia queda vacía, se usa la general.
+            Entrada, salida y tolerancia propia por área. Opcional: turnos <strong>mañana</strong> y <strong>tarde</strong> si
+            el encargado asigna turno al personal (sin horas propias por persona).
           </p>
           <div class="table-wrap">
-            <table>
+            <table style="font-size: 0.85rem">
               <thead>
                 <tr>
                   <th>Sector</th>
                   <th>Entrada</th>
                   <th>Salida</th>
-                  <th>Tolerancia (min)</th>
+                  <th>Tol.</th>
+                  <th>Mañ. ent.</th>
+                  <th>Mañ. sal.</th>
+                  <th>Tarde ent.</th>
+                  <th>Tarde sal.</th>
                 </tr>
               </thead>
               <tbody id="tbl-horarios-sector"></tbody>
@@ -368,6 +374,30 @@
           <select id="edit-e-sector" class="sector-select"></select>
           <p class="sub" style="margin: 0.35rem 0">Lugares asignados:</p>
           <div id="edit-e-lugares-checks"></div>
+          <h3 style="font-size: 0.95rem; margin-top: 1rem">Jornada (días y horario)</h3>
+          <div id="edit-jor-wrap" class="card" style="padding: 0.75rem; background: #1e293b">
+            <p class="sub" style="margin: 0 0 0.5rem">Atajos:</p>
+            <div class="row" style="flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.5rem">
+              <button type="button" class="secondary jor-preset" data-preset="oficina_lv" style="width: auto">Lun–vie</button>
+              <button type="button" class="secondary jor-preset" data-preset="finde" style="width: auto">Sáb, dom y feriados</button>
+            </div>
+            <div class="jor-dias"></div>
+            <label style="display: flex; align-items: center; gap: 0.35rem; margin: 0.5rem 0">
+              <input type="checkbox" class="jor-feriados" /> Trabaja feriados
+            </label>
+            <div class="row" style="flex-wrap: wrap">
+              <label
+                >Turno<br /><select class="jor-turno">
+                  <option value="">Manual / sector</option>
+                  <option value="manana">Mañana</option>
+                  <option value="tarde">Tarde</option>
+                </select></label
+              >
+              <label>Entrada<br /><input class="jor-entrada" style="max-width: 6rem" /></label>
+              <label>Salida<br /><input class="jor-salida" style="max-width: 6rem" /></label>
+              <label>Tolerancia<br /><input class="jor-tol" type="number" min="0" max="120" style="max-width: 5rem" /></label>
+            </div>
+          </div>
           <button type="button" id="btn-save-emp">Guardar cambios</button>
           <button type="button" id="btn-cancel-emp" class="secondary" style="margin-top: 0.5rem">Cancelar</button>
         </div>
@@ -467,6 +497,7 @@
         supervisorSessionHeader,
       } from "/shared/api.js";
       import { flashNear } from "/shared/toast.js";
+      import { fillJornadaForm, readJornadaForm, aplicarPreset, mountDiasCheckboxes } from "/shared/jornada-ui.js?v=1";
       import {
         fillSectorSelect,
         mountEmpleadoPick,
@@ -546,11 +577,17 @@
           .map((sec) => {
             const h = horarios[sec] || {};
             const esc = (s) => String(s).replace(/"/g, "&quot;");
+            const ma = h.manana || {};
+            const ta = h.tarde || {};
             return `<tr data-sector="${esc(sec)}">
             <td>${sec}</td>
-            <td><input class="hs-entrada" style="max-width:5rem" placeholder="08:00" value="${h.entrada || ""}" /></td>
-            <td><input class="hs-salida" style="max-width:5rem" placeholder="16:00" value="${h.salida || ""}" /></td>
-            <td><input class="hs-tol" type="number" min="0" max="120" style="max-width:4rem" placeholder="—" value="${h.tolerancia_minutos ?? ""}" /></td>
+            <td><input class="hs-entrada" style="max-width:4.5rem" placeholder="08:00" value="${h.entrada || ""}" /></td>
+            <td><input class="hs-salida" style="max-width:4.5rem" placeholder="16:00" value="${h.salida || ""}" /></td>
+            <td><input class="hs-tol" type="number" min="0" max="120" style="max-width:3.5rem" placeholder="—" value="${h.tolerancia_minutos ?? ""}" /></td>
+            <td><input class="hs-me" style="max-width:4.5rem" placeholder="—" value="${ma.entrada || ""}" /></td>
+            <td><input class="hs-ms" style="max-width:4.5rem" placeholder="—" value="${ma.salida || ""}" /></td>
+            <td><input class="hs-te" style="max-width:4.5rem" placeholder="—" value="${ta.entrada || ""}" /></td>
+            <td><input class="hs-ts" style="max-width:4.5rem" placeholder="—" value="${ta.salida || ""}" /></td>
             </tr>`;
           })
           .join("");
@@ -566,11 +603,18 @@
           if (!entrada && !salida && tol === "") {
             out[sec] = null;
           } else {
-            out[sec] = {
+            const me = tr.querySelector(".hs-me")?.value.trim();
+            const ms = tr.querySelector(".hs-ms")?.value.trim();
+            const te = tr.querySelector(".hs-te")?.value.trim();
+            const ts = tr.querySelector(".hs-ts")?.value.trim();
+            const row = {
               entrada: entrada || undefined,
               salida: salida || undefined,
               tolerancia_minutos: tol === "" ? undefined : Number(tol),
             };
+            if (me || ms) row.manana = { entrada: me || undefined, salida: ms || undefined };
+            if (te || ts) row.tarde = { entrada: te || undefined, salida: ts || undefined };
+            out[sec] = row;
           }
         });
         return out;
@@ -699,7 +743,7 @@
         const rep = await api(url, { headers: authHeaders("admin") });
         const secLbl = sector ? ` · sector ${sector}` : "";
         document.getElementById("rep-meta").textContent =
-          `Período ${rep.desde} a ${rep.hasta}${secLbl} · ${rep.dias_laborables_en_periodo} días laborables · tolerancia ${rep.tolerancia_minutos} min`;
+          `Período ${rep.desde} a ${rep.hasta}${secLbl} · asistencia y faltas según jornada de cada agente · tolerancia general ${rep.tolerancia_minutos} min`;
         document.getElementById("tbl-rank-punt").innerHTML = rep.ranking_puntualidad
           .map(
             (r, i) => `<tr>
@@ -1198,6 +1242,7 @@
           document.getElementById("edit-e-pin").value = "";
           document.getElementById("edit-e-sector").value = e.sector || "";
           mountLugarPick("edit-e-lugares-checks", { lugares: cacheLugares, selected: e.lugar_ids || [] });
+          fillJornadaForm(document.getElementById("edit-jor-wrap"), e.jornada || { dias_semana: [1, 2, 3, 4, 5] });
           showAdminTab("personal");
           document.getElementById("edit-emp-card").style.display = "block";
         }
@@ -1222,6 +1267,7 @@
           nombre: document.getElementById("edit-e-nombre").value,
           sector: document.getElementById("edit-e-sector").value,
           lugar_ids: pickSelected("edit-e-lugares-checks"),
+          jornada: readJornadaForm(document.getElementById("edit-jor-wrap")),
         };
         const pin = document.getElementById("edit-e-pin").value;
         if (pin) body.pin = pin;
@@ -1236,6 +1282,11 @@
       document.getElementById("btn-cancel-emp").onclick = () => {
         document.getElementById("edit-emp-card").style.display = "none";
       };
+      document.getElementById("edit-jor-wrap").addEventListener("click", (ev) => {
+        const btn = ev.target.closest(".jor-preset");
+        if (!btn) return;
+        aplicarPreset(document.getElementById("edit-jor-wrap"), btn.dataset.preset);
+      });
 
       document.getElementById("btn-refresh").onclick = () =>
         refreshSupervisorPanel().catch((e) => showMsg(e.message, "err"));

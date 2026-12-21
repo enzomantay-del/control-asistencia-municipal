@@ -1,4 +1,5 @@
 import { diasAusenciaAprobada } from "./ausencias.js";
+import { diasLaborablesEmpleado, horarioParaEmpleado } from "./jornada.js";
 
 const TZ = "America/Argentina/Cordoba";
 
@@ -41,20 +42,6 @@ function diasLaborables(desdeYmd, hastaYmd, feriadosSet) {
     cur = next.toISOString().slice(0, 10);
   }
   return out;
-}
-
-function horarioEsperado(emp, parametros, horariosSector) {
-  const sec = emp.sector || "";
-  const h = horariosSector[sec];
-  const toleranciaSector =
-    h?.tolerancia_minutos != null && h?.tolerancia_minutos !== ""
-      ? Number(h.tolerancia_minutos)
-      : null;
-  return {
-    entrada: parseHoraHm(h?.entrada || parametros.hora_entrada_default),
-    salida: parseHoraHm(h?.salida || parametros.hora_salida_default),
-    tolerancia_minutos: toleranciaSector,
-  };
 }
 
 function marcacionesPorDia(marcaciones, empleadoId, desdeYmd, hastaYmd) {
@@ -104,11 +91,12 @@ export function generarReporteRrhh(data, { desde, hasta, sector = null, empleado
     empleados = empleados.filter((e) => idSet.has(e.id));
   }
 
-  const laborables = diasLaborables(desdeYmd, hastaYmd, feriadosSet);
+  const laborablesReferencia = diasLaborables(desdeYmd, hastaYmd, feriadosSet);
   const filas = [];
 
   for (const emp of empleados) {
-    const esperado = horarioEsperado(emp, parametros, horariosSector);
+    const laborables = diasLaborablesEmpleado(emp, desdeYmd, hastaYmd, feriadosSet);
+    const esperado = horarioParaEmpleado(emp, parametros, horariosSector);
     const porDia = marcacionesPorDia(data.marcaciones || [], emp.id, desdeYmd, hastaYmd);
     const diasJust = diasAusenciaAprobada(data.ausencias || [], emp.id, desdeYmd, hastaYmd);
 
@@ -176,7 +164,8 @@ export function generarReporteRrhh(data, { desde, hasta, sector = null, empleado
     desde: desdeYmd,
     hasta: hastaYmd,
     sector: sector || null,
-    dias_laborables_en_periodo: laborables.length,
+    dias_laborables_en_periodo: laborablesReferencia.length,
+    jornada_por_persona: true,
     tolerancia_minutos: tolerancia,
     filas,
     ranking_puntualidad: rankingPuntualidad.slice(0, 20),

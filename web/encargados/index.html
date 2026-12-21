@@ -112,6 +112,53 @@
         </details>
 
         <details class="card portal-panel">
+          <summary><span class="portal-role">Jornadas del personal</span><span class="portal-hint">Días y horarios</span></summary>
+          <p class="sub portal-panel-desc">
+            Definí qué días debe trabajar cada agente y a qué hora se espera la entrada. Quien trabaja sábados, domingos o
+            feriados no debe figurar con faltas los días que no le corresponden (y al revés).
+          </p>
+          <div class="table-wrap" style="margin-bottom: 0.75rem">
+            <table>
+              <thead>
+                <tr><th>Nombre</th><th>Jornada actual</th><th></th></tr>
+              </thead>
+              <tbody id="tbl-jornadas"></tbody>
+            </table>
+          </div>
+          <label>Agente a editar</label>
+          <select id="jor-emp" style="max-width: 100%"></select>
+          <div id="jor-form-wrap" class="card" style="margin-top: 0.75rem; padding: 0.75rem; background: #1e293b">
+            <p class="sub" style="margin: 0 0 0.5rem">Atajo:</p>
+            <div class="row" style="flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.5rem">
+              <button type="button" class="secondary jor-preset" data-preset="oficina_lv" style="width: auto">Lun–vie oficina</button>
+              <button type="button" class="secondary jor-preset" data-preset="finde" style="width: auto">Sáb, dom y feriados</button>
+            </div>
+            <p class="sub" style="margin: 0 0 0.35rem">Días que trabaja:</p>
+            <div class="jor-dias"></div>
+            <label style="display: flex; align-items: center; gap: 0.35rem; margin: 0.5rem 0">
+              <input type="checkbox" class="jor-feriados" /> También trabaja feriados (aunque no marque sáb/dom)
+            </label>
+            <div class="row" style="flex-wrap: wrap">
+              <label
+                >Turno<br /><select class="jor-turno">
+                  <option value="">Usar horario del sector / manual</option>
+                  <option value="manana">Mañana (horario mañana del sector)</option>
+                  <option value="tarde">Tarde (horario tarde del sector)</option>
+                </select></label
+              >
+              <label>Entrada<br /><input class="jor-entrada" placeholder="ej. 08:00" style="max-width: 6rem" /></label>
+              <label>Salida<br /><input class="jor-salida" placeholder="ej. 14:00" style="max-width: 6rem" /></label>
+              <label>Tolerancia (min)<br /><input class="jor-tol" type="number" min="0" max="120" placeholder="15" style="max-width: 5rem" /></label>
+            </div>
+            <p class="sub" style="margin: 0.35rem 0 0;font-size:0.8rem">
+              Si completás entrada y salida, tienen prioridad sobre el turno del sector.
+            </p>
+          </div>
+          <button type="button" id="btn-jor-save" style="margin-top: 0.5rem">Guardar jornada</button>
+          <p id="jor-msg" class="sub" style="display:none;margin-top:0.35rem"></p>
+        </details>
+
+        <details class="card portal-panel">
           <summary><span class="portal-role">Vacaciones y licencias</span><span class="portal-hint">Enviar al supervisor</span></summary>
           <p class="sub portal-panel-desc">
             Proponé fechas de vacaciones o licencia para tu personal. El supervisor debe aprobarlas para que cuenten en el
@@ -176,6 +223,7 @@
       import { api, apiBase, authHeaders, clearToken } from "/shared/api.js";
       import { initPwaInstall } from "/shared/pwa-install.js?v=1";
       import { fmtDateTime as fmt } from "/shared/datetime.js?v=1";
+      import { fillJornadaForm, readJornadaForm, aplicarPreset, mountDiasCheckboxes } from "/shared/jornada-ui.js?v=1";
       const badge = (est) => {
         const m = {
           ok: ["ok", "Completo"],
@@ -193,12 +241,40 @@
         return `<span class="badge ${c}">${l}</span>`;
       };
 
+      let cacheEmpsEnc = [];
+
+      function renderJornadasUi(emps) {
+        cacheEmpsEnc = emps;
+        document.getElementById("tbl-jornadas").innerHTML = emps.length
+          ? emps
+              .map(
+                (e) => `<tr>
+            <td>${e.nombre}<br/><span class="sub">${e.legajo}</span></td>
+            <td class="sub">${e.jornada_resumen || "Lun–vie (predeterminado)"}</td>
+            <td><button type="button" class="secondary btn-jor-edit" data-id="${e.id}" style="width:auto;padding:0.25rem 0.5rem;font-size:0.75rem">Editar</button></td>
+            </tr>`
+              )
+              .join("")
+          : `<tr><td colspan="3" class="sub">Sin personal asignado.</td></tr>`;
+        const jorSel = document.getElementById("jor-emp");
+        jorSel.innerHTML = emps.map((e) => `<option value="${e.id}">${e.legajo} — ${e.nombre}</option>`).join("");
+        const wrap = document.getElementById("jor-form-wrap");
+        if (emps.length) {
+          const first = emps[0];
+          jorSel.value = String(first.id);
+          fillJornadaForm(wrap, first.jornada);
+        } else {
+          mountDiasCheckboxes(wrap.querySelector(".jor-dias"), [1, 2, 3, 4, 5]);
+        }
+      }
+
       async function loadAusencias() {
         const h = authHeaders("encargado");
         const [emps, aus] = await Promise.all([
           api("/api/encargado/empleados", { headers: h }),
           api("/api/encargado/ausencias", { headers: h }),
         ]);
+        renderJornadasUi(emps);
         document.getElementById("aus-emp").innerHTML = emps
           .map((e) => `<option value="${e.id}">${e.legajo} — ${e.nombre}</option>`)
           .join("");
@@ -287,7 +363,7 @@
         const rep = await api(`/api/encargado/reportes/resumen?periodo=${periodo}`, {
           headers: authHeaders("encargado"),
         });
-        document.getElementById("enc-rep-meta").textContent = `${rep.desde} a ${rep.hasta} · ${rep.dias_laborables_en_periodo} días laborables`;
+        document.getElementById("enc-rep-meta").textContent = `${rep.desde} a ${rep.hasta} · faltas y asistencia según la jornada de cada agente`;
         const filas = [...rep.filas].sort((a, b) => b.horas_trabajadas - a.horas_trabajadas);
         document.getElementById("tbl-enc-rep").innerHTML = filas
           .map(
@@ -374,6 +450,45 @@
         cacheMarc = marc;
         renderMarcaciones();
       }
+
+      document.getElementById("jor-emp").onchange = () => {
+        const id = Number(document.getElementById("jor-emp").value);
+        const e = cacheEmpsEnc.find((x) => x.id === id);
+        fillJornadaForm(document.getElementById("jor-form-wrap"), e?.jornada);
+      };
+      document.getElementById("jor-form-wrap").addEventListener("click", (ev) => {
+        const btn = ev.target.closest(".jor-preset");
+        if (!btn) return;
+        aplicarPreset(document.getElementById("jor-form-wrap"), btn.dataset.preset);
+      });
+      document.getElementById("tbl-jornadas").addEventListener("click", (ev) => {
+        const btn = ev.target.closest(".btn-jor-edit");
+        if (!btn) return;
+        document.getElementById("jor-emp").value = btn.dataset.id;
+        const e = cacheEmpsEnc.find((x) => x.id === Number(btn.dataset.id));
+        fillJornadaForm(document.getElementById("jor-form-wrap"), e?.jornada);
+      });
+      document.getElementById("btn-jor-save").onclick = async () => {
+        const msg = document.getElementById("jor-msg");
+        const id = document.getElementById("jor-emp").value;
+        if (!id) return;
+        try {
+          const jornada = readJornadaForm(document.getElementById("jor-form-wrap"));
+          await api(`/api/encargado/empleados/${id}/jornada`, {
+            method: "PATCH",
+            headers: authHeaders("encargado"),
+            body: JSON.stringify({ jornada }),
+          });
+          msg.style.display = "block";
+          msg.style.color = "#86efac";
+          msg.textContent = "Jornada guardada. Los reportes usarán estos días y horarios.";
+          await loadAusencias();
+        } catch (e) {
+          msg.style.display = "block";
+          msg.style.color = "#fca5a5";
+          msg.textContent = e.message || "No se pudo guardar.";
+        }
+      };
 
       document.getElementById("btn-refresh").onclick = () =>
         Promise.all([loadAll(), loadAusencias(), loadEncAlertas(), loadEncReportes()]);

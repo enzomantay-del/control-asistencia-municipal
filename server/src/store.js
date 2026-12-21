@@ -78,6 +78,9 @@ function migrate() {
       e.sector = "";
       dirty = true;
     }
+    if (e.jornada == null || typeof e.jornada !== "object") {
+      e.jornada = undefined;
+    }
   }
   for (const enc of state.encargados) {
     if (enc.sector == null) {
@@ -304,13 +307,20 @@ export function setHorarioSector(sector, horario) {
   if (sinDatos) {
     delete state.horarios_sector[s];
   } else {
+    const prev = state.horarios_sector[s] || {};
     state.horarios_sector[s] = {
+      ...prev,
       entrada: horario.entrada || state.parametros_rrhh.hora_entrada_default,
       salida: horario.salida || state.parametros_rrhh.hora_salida_default,
     };
     if (horario.tolerancia_minutos != null && horario.tolerancia_minutos !== "") {
       const t = Math.max(0, Math.min(120, Number(horario.tolerancia_minutos)));
       state.horarios_sector[s].tolerancia_minutos = t;
+    }
+    for (const turno of ["manana", "tarde"]) {
+      if (horario[turno] && typeof horario[turno] === "object") {
+        state.horarios_sector[s][turno] = horario[turno];
+      }
     }
   }
   saveSync();

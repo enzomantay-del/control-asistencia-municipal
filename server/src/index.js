@@ -37,6 +37,7 @@ import {
   etiquetaTipo,
 } from "./ausencias.js";
 import { normalizarAdjuntoEntrada } from "./adjuntos.js";
+import { jornadaDeEmpleado, normalizarJornada, resumenJornadaTexto } from "./jornada.js";
 
 function adjuntarSiHay(ausenciaId, adjuntoRaw) {
   if (!adjuntoRaw) return null;
@@ -587,8 +588,32 @@ app.get("/api/encargado/empleados", authEncargado, (req, res) => {
   res.json(
     store.empleados
       .filter((e) => ids.has(e.id) && e.activo)
-      .map((e) => ({ id: e.id, legajo: e.legajo, nombre: e.nombre, sector: e.sector || "" }))
+      .map((e) => ({
+        id: e.id,
+        legajo: e.legajo,
+        nombre: e.nombre,
+        sector: e.sector || "",
+        jornada: jornadaDeEmpleado(e),
+        jornada_resumen: resumenJornadaTexto(e),
+      }))
   );
+});
+
+function empleadoBajoEncargado(encargado, empId) {
+  const ids = new Set(encargado.empleado_ids || []);
+  return ids.has(empId);
+}
+
+app.patch("/api/encargado/empleados/:id/jornada", authEncargado, (req, res) => {
+  const empId = Number(req.params.id);
+  if (!empleadoBajoEncargado(req.encargado, empId)) {
+    return res.status(403).json({ detail: "Ese agente no está bajo tu cargo." });
+  }
+  const emp = store.findEmpleado(empId);
+  if (!emp || !emp.activo) return res.status(404).json({ detail: "No encontrado" });
+  const jornada = normalizarJornada(req.body?.jornada ?? req.body);
+  store.updateEmpleado(empId, { jornada });
+  res.json({ ok: true, jornada, jornada_resumen: resumenJornadaTexto({ ...emp, jornada }) });
 });
 
 app.get("/api/encargado/ausencias", authEncargado, (req, res) => {
@@ -821,6 +846,9 @@ app.patch("/api/admin/empleados/:id", authAdmin, (req, res) => {
       return res.status(400).json({ detail: "Lugares inválidos" });
     }
     patch.lugar_ids = lugarIds;
+  }
+  if (req.body?.jornada != null) {
+    patch.jornada = normalizarJornada(req.body.jornada);
   }
   store.updateEmpleado(emp.id, patch);
   res.json({ ok: true });
